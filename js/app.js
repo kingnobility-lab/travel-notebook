@@ -1,0 +1,1977 @@
+'use strict';
+/* ============================================================
+ * 旅遊筆記本 — 主程式
+ * 純前端單頁 APP：hash 路由 + 事件委派 + IndexedDB 儲存
+ * ============================================================ */
+
+/* ---------- 工具 ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const pad = n => String(n).padStart(2, '0');
+const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const clone = o => JSON.parse(JSON.stringify(o));
+const fmtNum = n => Number(n || 0).toLocaleString('zh-TW');
+const fmtDate = s => (s ? s.replace(/-/g, '/') : '');
+const fmtShort = s => { if (!s) return ''; const [, m, d] = s.split('-'); return `${Number(m)}/${Number(d)}`; };
+const isVisited = p => p.status === 'visited';
+const catOf = id => CATEGORY_MAP[id] || CATEGORY_MAP.other;
+const RATING_WORDS = ['', '不推薦', '普通', '還不錯', '很推薦', '必去！'];
+const MAX_PHOTOS = 12;
+
+function normUrl(u) {
+  u = String(u || '').trim();
+  if (!u) return '';
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; }
+}
+function daysBetween(a, b) {
+  if (!a || !b) return 0;
+  const d = Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
+  return d >= 0 ? d + 1 : 0;
+}
+function daysUntil(a) {
+  if (!a) return null;
+  return Math.round((new Date(a + 'T00:00:00') - new Date(localDate() + 'T00:00:00')) / 864e5);
+}
+function setPath(obj, path, val) {
+  const ks = path.split('.');
+  let o = obj;
+  for (let i = 0; i < ks.length - 1; i++) { o = o[ks[i]]; if (o == null) return; }
+  o[ks[ks.length - 1]] = val;
+}
+function readVal(el) {
+  if (el.type === 'checkbox') return el.checked;
+  if (el.type === 'number') return el.value === '' ? null : Number(el.value);
+  return el.value;
+}
+function flagOf(code) {
+  if (!/^[A-Z]{2}$/.test(code || '')) return '🏳️';
+  return String.fromCodePoint(...[...code].map(ch => 0x1F1E6 + ch.charCodeAt(0) - 65));
+}
+function countryInfo(code) {
+  if (!code) return { code: '', name: '未分類', en: '', continent: 'other', flag: '🏳️' };
+  const c = COUNTRY_MAP[code];
+  if (c) return { ...c, flag: flagOf(code) };
+  const name = code.startsWith('X:') ? code.slice(2) : code;
+  return { code, name, en: '', continent: 'other', flag: '🏳️' };
+}
+function resolveCountry(text) {
+  const t = String(text || '').replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').replace(/臺/g, '台').trim();
+  if (!t) return '';
+  const low = t.toLowerCase();
+  const hit = COUNTRIES.find(c => c.name === t || c.en.toLowerCase() === low || c.code.toLowerCase() === low)
+    || COUNTRIES.find(c => c.name.replace(/（.*）/, '') === t);
+  return hit ? hit.code : 'X:' + t;
+}
+const countryText = code => (code ? countryInfo(code).name : '');
+function regionOptions(code) {
+  const set = new Set();
+  if (code && REGION_SUGGEST[code]) REGION_SUGGEST[code].split(',').forEach(r => set.add(r));
+  S.data.places.filter(p => p.country === code && p.region).forEach(p => set.add(p.region));
+  return [...set].map(r => `<option value="${esc(r)}"></option>`).join('');
+}
+
+/* ---------- 圖示（SVG） ---------- */
+const svg = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  globe: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
+  pin: svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>'),
+  luggage: svg('<path d="M6 20a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2"/><path d="M8 18V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v14"/><path d="M10 20h4"/><circle cx="16" cy="20" r="2"/><circle cx="8" cy="20" r="2"/>'),
+  settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  back: svg('<path d="m15 18-6-6 6-6"/>'),
+  chevR: svg('<path d="m9 18 6-6-6-6"/>'),
+  chevD: svg('<path d="m6 9 6 6 6-6"/>'),
+  up: svg('<path d="m18 15-6-6-6 6"/>'),
+  down: svg('<path d="m6 9 6 6 6-6"/>'),
+  search: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
+  edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+  trash: svg('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'),
+  ext: svg('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'),
+  more: svg('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'),
+  check: svg('<path d="M20 6 9 17l-5-5"/>'),
+  x: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+  camera: svg('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>'),
+  share: svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/>'),
+  eye: svg('<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svg('<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="m2 2 20 20"/>'),
+  download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>'),
+  upload: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>'),
+  refresh: svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'),
+  calendar: svg('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),
+  layers: svg('<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>'),
+  map: svg('<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>'),
+};
+
+/* ---------- 狀態與儲存 ---------- */
+const S = {
+  data: null,
+  form: null,
+  sheet: null,
+  sheetResolve: null,
+  lb: null,
+  installEvt: null,
+  scroll: {},
+  ui: {
+    countryQ: '',
+    pf: { q: '', status: 'all', cat: 'all', country: 'all', sort: 'recent', rec: false },
+    cf: { status: 'all', cat: 'all' },
+    cfCode: null,
+    collapsed: {},
+    hideDone: false,
+    listEdit: null,
+    focus: null,
+  },
+};
+
+let saveTimer = null;
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 250); }
+async function flush() {
+  clearTimeout(saveTimer);
+  try { await DB.set('data', S.data); } catch (e) { console.error(e); toast('儲存失敗：' + e.message); }
+}
+const touch = o => { if (o) o.updatedAt = Date.now(); save(); };
+
+const placeById = id => S.data.places.find(p => p.id === id);
+const listById = id => S.data.lists.find(l => l.id === id);
+const tplById = id => S.data.templates.find(t => t.id === id);
+
+/* ---------- 資料正規化 ---------- */
+function normPlace(p) {
+  if (!p || typeof p !== 'object' || !p.name) return null;
+  const num = (v, lo, hi) => { const n = Math.round(Number(v) || 0); return Math.max(lo, Math.min(hi, n)); };
+  return {
+    id: String(p.id || uid()),
+    name: String(p.name),
+    status: p.status === 'visited' ? 'visited' : 'wishlist',
+    category: CATEGORY_MAP[p.category] ? p.category : 'other',
+    country: String(p.country || ''),
+    region: String(p.region || ''),
+    address: String(p.address || ''),
+    mapsUrl: normUrl(p.mapsUrl),
+    rating: num(p.rating, 0, 5),
+    recommend: !!p.recommend,
+    visitDate: String(p.visitDate || ''),
+    notes: String(p.notes || ''),
+    price: num(p.price, 0, 4),
+    tags: Array.isArray(p.tags) ? p.tags.map(String).filter(Boolean) : [],
+    extRatings: Array.isArray(p.extRatings) ? p.extRatings.filter(r => r && typeof r === 'object').map(r => ({
+      platform: PLATFORM_MAP[r.platform] ? r.platform : 'other',
+      label: String(r.label || ''),
+      rating: r.rating === '' || r.rating == null || isNaN(Number(r.rating)) ? null : Number(r.rating),
+      max: Number(r.max) || (PLATFORM_MAP[r.platform] || PLATFORM_MAP.other).max,
+      count: Number(r.count) || 0,
+      url: normUrl(r.url),
+    })) : [],
+    photos: Array.isArray(p.photos) ? p.photos.map(String) : [],
+    lodging: p.lodging && typeof p.lodging === 'object' ? {
+      price: String(p.lodging.price || ''), platform: String(p.lodging.platform || ''),
+      checkIn: String(p.lodging.checkIn || ''), checkOut: String(p.lodging.checkOut || ''), room: String(p.lodging.room || ''),
+    } : null,
+    google: p.google && typeof p.google === 'object' ? p.google : null,
+    createdAt: Number(p.createdAt) || Date.now(),
+    updatedAt: Number(p.updatedAt) || Date.now(),
+  };
+}
+function normItems(items, withCheck) {
+  return (Array.isArray(items) ? items : []).filter(Boolean).map(it => {
+    if (typeof it === 'string') it = { text: it };
+    const o = { id: String(it.id || uid()), text: String(it.text ?? it.t ?? ''), qty: Math.max(1, Number(it.qty ?? it.q) || 1) };
+    if (withCheck) o.checked = !!it.checked; else o.perDay = !!(it.perDay ?? it.d);
+    return o;
+  }).filter(i => i.text);
+}
+function normCats(cats, withCheck) {
+  return (Array.isArray(cats) ? cats : []).filter(Boolean).map(c => ({
+    id: String(c.id || uid()), name: String(c.name || '未命名分類'), items: normItems(c.items, withCheck),
+  }));
+}
+function normList(l) {
+  if (!l || typeof l !== 'object') return null;
+  return {
+    id: String(l.id || uid()), name: String(l.name || '我的旅行'), country: String(l.country || ''),
+    startDate: String(l.startDate || ''), endDate: String(l.endDate || ''), notes: String(l.notes || ''),
+    categories: normCats(l.categories, true),
+    createdAt: Number(l.createdAt) || Date.now(), updatedAt: Number(l.updatedAt) || Date.now(),
+  };
+}
+function normTpl(t) {
+  if (!t || typeof t !== 'object') return null;
+  return { id: String(t.id || uid()), name: String(t.name || '未命名範本'), icon: String(t.icon || '🧳'), categories: normCats(t.categories, false) };
+}
+const defaultTemplates = () => DEFAULT_TEMPLATES_RAW.map(normTpl);
+function normalizeData(d) {
+  d = d && typeof d === 'object' ? d : {};
+  return {
+    version: 1,
+    places: (Array.isArray(d.places) ? d.places : []).map(normPlace).filter(Boolean),
+    lists: (Array.isArray(d.lists) ? d.lists : []).map(normList).filter(Boolean),
+    templates: Array.isArray(d.templates) ? d.templates.map(normTpl).filter(Boolean) : defaultTemplates(),
+    settings: { googleKey: '', lastBackup: 0, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) },
+  };
+}
+
+/* ---------- 計算 ---------- */
+function stats() {
+  const ps = S.data.places;
+  const visited = ps.filter(isVisited);
+  const vc = [...new Set(visited.map(p => p.country).filter(Boolean))];
+  return {
+    total: ps.length, visited: visited.length, wish: ps.length - visited.length,
+    rec: visited.filter(p => p.recommend).length, countries: vc.length, visitedCodes: vc,
+    countriesAll: new Set(ps.map(p => p.country).filter(Boolean)).size,
+  };
+}
+function bestExtRating(p) {
+  if (p.google && p.google.rating) return { label: 'Google', text: String(p.google.rating) };
+  const r = p.extRatings.find(x => x.rating != null);
+  if (!r) return null;
+  const pl = PLATFORM_MAP[r.platform] || PLATFORM_MAP.other;
+  return { label: r.platform === 'other' && r.label ? r.label : pl.name, text: r.max === 5 ? String(r.rating) : `${r.rating}/${r.max}` };
+}
+function extScore(p) {
+  if (p.google && p.google.rating) return p.google.rating / 5;
+  const r = p.extRatings.find(x => x.rating != null);
+  return r ? r.rating / (r.max || 5) : -1;
+}
+function sortPlaces(ps, mode) {
+  const a = [...ps];
+  switch (mode) {
+    case 'name': return a.sort((x, y) => x.name.localeCompare(y.name, 'zh-Hant'));
+    case 'rating': return a.sort((x, y) => (isVisited(y) - isVisited(x)) || (y.rating - x.rating) || (y.recommend - x.recommend) || (y.updatedAt - x.updatedAt));
+    case 'ext': return a.sort((x, y) => extScore(y) - extScore(x) || (y.updatedAt - x.updatedAt));
+    default: return a.sort((x, y) => y.updatedAt - x.updatedAt);
+  }
+}
+function listProgress(l) {
+  let total = 0, done = 0;
+  for (const c of l.categories) for (const i of c.items) { total++; if (i.checked) done++; }
+  return { total, done, pct: total ? Math.round(done / total * 100) : 0 };
+}
+function buildCategories(tplIds, days) {
+  const cats = [];
+  for (const id of tplIds) {
+    const t = tplById(id);
+    if (!t) continue;
+    for (const tc of t.categories) {
+      let c = cats.find(x => x.name === tc.name);
+      if (!c) { c = { id: uid(), name: tc.name, items: [] }; cats.push(c); }
+      for (const ti of tc.items) {
+        if (c.items.some(i => i.text === ti.text)) continue;
+        const qty = ti.perDay && days ? Math.min(days, 7) : (ti.qty || 1);
+        c.items.push({ id: uid(), text: ti.text, qty, checked: false });
+      }
+    }
+  }
+  return cats;
+}
+function mergeCategories(target, cats) {
+  let added = 0;
+  for (const sc of cats) {
+    let c = target.find(x => x.name === sc.name);
+    if (!c) { c = { id: uid(), name: sc.name, items: [] }; target.push(c); }
+    for (const it of sc.items) {
+      if (c.items.some(i => i.text === it.text)) continue;
+      c.items.push({ ...it, id: uid() });
+      added++;
+    }
+  }
+  return added;
+}
+
+/* ---------- 外部連結（查評論） ---------- */
+function mapsUrlOf(p) {
+  if (p.mapsUrl) return p.mapsUrl;
+  if (p.google && p.google.uri) return p.google.uri;
+  const c = countryInfo(p.country);
+  const where = p.address || [p.region, c.code ? c.name : ''].filter(Boolean).join(' ');
+  const q = [p.name, where].filter(Boolean).join(' ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+}
+function searchLinks(p) {
+  const c = countryInfo(p.country);
+  const loc = [p.region, c.code ? c.name : ''].filter(Boolean).join(' ');
+  const q = [p.name, loc].filter(Boolean).join(' ');
+  const e = encodeURIComponent;
+  const gsite = (site, extra = '') => `https://www.google.com/search?q=${e(`site:${site} ${p.name} ${extra}`.trim())}`;
+  const L = [];
+  const add = (name, short, color, url) => L.push({ name, short, color, url });
+  add('Google 地圖', 'G', '#34A853', mapsUrlOf(p));
+  add('Google 評論', 'G', '#4285F4', `https://www.google.com/search?q=${e(q + ' 評論')}`);
+  add('Tripadvisor', 'T', '#00AA6C', `https://www.tripadvisor.com.tw/Search?q=${e(q)}`);
+  if (p.category === 'lodging') {
+    add('Booking.com', 'B', '#003580', `https://www.booking.com/searchresults.zh-tw.html?ss=${e(q)}`);
+    add('Agoda', 'A', '#5542F6', gsite('agoda.com', p.region));
+    add('Airbnb', 'A', '#FF385C', `https://www.airbnb.com.tw/s/${e(p.region || (c.code ? c.name : '') || p.name)}/homes`);
+    add('Trip.com', 'T', '#287DFA', gsite('trip.com', p.region));
+  }
+  if (['food', 'cafe', 'nightlife'].includes(p.category) && p.country === 'JP') add('食べログ', '食', '#D98E04', `https://tabelog.com/rstLst/?sw=${e(p.name)}`);
+  if (p.country === 'KR') add('Naver 地圖', 'N', '#03A94D', `https://map.naver.com/p/search/${e(p.name)}`);
+  if (p.country === 'CN') add('大眾點評', '點', '#FF6633', gsite('dianping.com'));
+  if (['attraction', 'activity', 'nature'].includes(p.category)) {
+    add('Klook 門票', 'K', '#FF5B00', gsite('klook.com', loc));
+    add('KKday 行程', 'K', '#1BA9B5', gsite('kkday.com', loc));
+  }
+  add('網誌心得', '✎', '#E8710A', `https://www.google.com/search?q=${e(q + ' 心得')}`);
+  add('YouTube', '▶', '#E62117', `https://www.youtube.com/results?search_query=${e(q)}`);
+  return L;
+}
+
+/* ---------- 共用元件 ---------- */
+function starsHTML(r, size = '') {
+  r = Number(r) || 0;
+  let s = '';
+  for (let i = 1; i <= 5; i++) s += `<span class="${i <= r ? 'on' : ''}">★</span>`;
+  return `<span class="stars ${size}" aria-label="${r} 顆星">${s}</span>`;
+}
+function placeCard(p, o = {}) {
+  const cat = catOf(p.category);
+  const c = countryInfo(p.country);
+  const thumb = p.photos.length
+    ? `<img class="thumb" data-photo="${esc(p.photos[0])}" alt="">`
+    : `<span class="thumb thumb-emoji cat-${esc(p.category)}">${cat.icon}</span>`;
+  const meta = [cat.name, o.hideCountry ? '' : `${c.flag} ${c.name}`, o.hideRegion ? '' : p.region].filter(Boolean).map(esc).join(' · ');
+  const ext = bestExtRating(p);
+  const status = isVisited(p)
+    ? `${p.rating ? starsHTML(p.rating, 'sm') : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}`
+    : '<span class="badge wish">♡ 想去</span>';
+  return `<a class="row place-row" href="#/place/${esc(p.id)}">${thumb}
+    <span class="row-main"><b>${esc(p.name)}</b><small>${meta}</small>
+      <span class="row-sub">${status}${ext ? `<span class="ext-chip">${esc(ext.label)} ★${esc(ext.text)}</span>` : ''}</span>
+    </span>${I.chevR}</a>`;
+}
+const fabHTML = (href, label = '新增地點') => `<a class="fab" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
+const segBtn = (key, val, cur, label, n) => `<button class="seg-btn ${cur === val ? 'on' : ''}" data-act="setFilter" data-k="${key}" data-v="${val}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
+const notFound = () => ({ title: '找不到', back: '#/countries', body: '<div class="empty"><div class="empty-icon">🧐</div><h2>找不到這個頁面</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/countries">回首頁</a></div>' });
+
+/* ============================================================
+ * 頁面
+ * ============================================================ */
+
+/* ---------- 足跡（國家） ---------- */
+function viewCountries() {
+  if (!S.data.places.length) {
+    return {
+      title: '我的足跡', tab: 'countries',
+      body: `<div class="empty">
+        <div class="empty-icon">🧭</div>
+        <h2>開始記錄你的旅遊足跡</h2>
+        <p>把去過、想推薦的地方，和還沒去、想去的口袋名單都存起來，APP 會自動依「洲 → 國家 → 區域」幫你整理。</p>
+        <a class="btn primary" href="#/place/new">${I.plus} 新增第一個地點</a>
+        <button class="btn ghost" data-act="loadSample">載入範例資料看看</button>
+      </div>`,
+    };
+  }
+  const st = stats();
+  const flags = st.visitedCodes.map(code => `<span title="${esc(countryInfo(code).name)}">${countryInfo(code).flag}</span>`).join('');
+  return {
+    title: '我的足跡', tab: 'countries',
+    body: `
+      <section class="hero">
+        <div class="hero-top">
+          <div><div class="hero-label">已到訪</div><div class="hero-big">${st.countries}<small> 個國家／地區</small></div></div>
+          <div class="hero-globe" aria-hidden="true">🌍</div>
+        </div>
+        ${flags ? `<div class="hero-flags">${flags}</div>` : '<div class="hero-flags empty-flags">標記「已去過」的地點後，這裡會出現國旗</div>'}
+        <div class="hero-stats">
+          <button data-act="gotoPlaces" data-status="visited"><b>${st.visited}</b><span>去過的地點</span></button>
+          <button data-act="gotoPlaces" data-rec="1"><b>${st.rec}</b><span>推薦</span></button>
+          <button data-act="gotoPlaces" data-status="wishlist"><b>${st.wish}</b><span>想去・待評</span></button>
+        </div>
+      </section>
+      <div class="searchbar">${I.search}<input id="countrySearch" data-live="countries" type="search" placeholder="搜尋國家或城市…" value="${esc(S.ui.countryQ)}" autocomplete="off"></div>
+      <div id="countryResults">${countryResultsHTML()}</div>`,
+    fab: fabHTML('#/place/new'),
+  };
+}
+function countryResultsHTML() {
+  const q = S.ui.countryQ.trim().toLowerCase();
+  const groups = {};
+  for (const p of S.data.places) (groups[p.country] ||= []).push(p);
+  let rows = Object.entries(groups).map(([code, ps]) => ({
+    c: countryInfo(code), ps,
+    visited: ps.filter(isVisited).length, wish: ps.filter(p => !isVisited(p)).length,
+    regions: [...new Set(ps.map(p => p.region).filter(Boolean))],
+  }));
+  if (q) rows = rows.filter(r => r.c.name.toLowerCase().includes(q) || r.c.en.toLowerCase().includes(q) || r.regions.some(x => x.toLowerCase().includes(q)));
+  if (!rows.length) return '<div class="empty small">找不到符合的國家或城市</div>';
+  let html = '';
+  for (const ct of CONTINENTS) {
+    const rs = rows.filter(r => r.c.continent === ct.id)
+      .sort((a, b) => b.ps.length - a.ps.length || a.c.name.localeCompare(b.c.name, 'zh-Hant'));
+    if (!rs.length) continue;
+    html += `<section class="group"><h2 class="group-title">${ct.icon} ${ct.name}<span class="count">${rs.length}</span></h2>
+      <div class="card list">${rs.map(countryRow).join('')}</div></section>`;
+  }
+  return html;
+}
+function countryRow(r) {
+  const n = r.regions.length;
+  const rt = n ? r.regions.slice(0, 4).join('、') + (n > 4 ? ` 等 ${n} 區` : '') : '尚未分區';
+  return `<a class="row country-row" href="#/country/${encodeURIComponent(r.c.code || '_')}">
+    <span class="flag-lg">${r.c.flag}</span>
+    <span class="row-main"><b>${esc(r.c.name)}</b><small>${esc(rt)}</small></span>
+    <span class="row-pills">${r.visited ? `<span class="pill visited">✓ ${r.visited}</span>` : ''}${r.wish ? `<span class="pill wish">♡ ${r.wish}</span>` : ''}</span>
+    ${I.chevR}</a>`;
+}
+
+/* ---------- 單一國家（依區域） ---------- */
+function viewCountry(code) {
+  if (code === '_') code = '';
+  if (S.ui.cfCode !== code) { S.ui.cf = { status: 'all', cat: 'all' }; S.ui.cfCode = code; }
+  const c = countryInfo(code);
+  const all = S.data.places.filter(p => p.country === code);
+  const f = S.ui.cf;
+  const nV = all.filter(isVisited).length;
+  const cats = CATEGORIES.filter(ct => all.some(p => p.category === ct.id));
+  const ps = all.filter(p => (f.status === 'all' || p.status === f.status) && (f.cat === 'all' || p.category === f.cat));
+  const groups = new Map();
+  for (const p of sortPlaces(ps, 'rating')) {
+    if (!groups.has(p.region)) groups.set(p.region, []);
+    groups.get(p.region).push(p);
+  }
+  const regions = [...groups.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length || a[0].localeCompare(b[0], 'zh-Hant'));
+  const lists = code ? S.data.lists.filter(l => l.country === code) : [];
+  const continent = CONTINENTS.find(x => x.id === c.continent);
+  const newHref = `#/place/new?country=${encodeURIComponent(code)}`;
+
+  return {
+    title: esc(c.name), back: '#/countries', tab: 'countries',
+    body: `
+      <section class="country-hero">
+        <span class="flag-xl">${c.flag}</span>
+        <div><h2>${esc(c.name)}</h2><p>${[c.en, continent && continent.name].filter(Boolean).map(esc).join(' · ')}</p></div>
+        <div class="country-hero-stats"><span><b>${nV}</b>去過</span><span><b>${all.length - nV}</b>想去</span><span><b>${new Set(all.map(p => p.region).filter(Boolean)).size}</b>區域</span></div>
+      </section>
+      <div class="seg">${segBtn('cf.status', 'all', f.status, '全部', all.length)}${segBtn('cf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('cf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
+      ${cats.length > 1 ? `<div class="chips">
+        <button class="chip ${f.cat === 'all' ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="all">全部類別</button>
+        ${cats.map(ct => `<button class="chip ${f.cat === ct.id ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="${ct.id}">${ct.icon} ${ct.name}</button>`).join('')}
+      </div>` : ''}
+      ${regions.length ? regions.map(([r, list]) => `
+        <section class="group">
+          <h3 class="group-title">📍 ${esc(r || '未分區')}<span class="count">${list.length}</span></h3>
+          <div class="card list">${list.map(p => placeCard(p, { hideCountry: true, hideRegion: true })).join('')}</div>
+        </section>`).join('') : `<div class="empty small">沒有符合條件的地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`}
+      ${code ? `<section class="group">
+        <h3 class="group-title">🧳 ${esc(c.name)}的行李清單</h3>
+        ${lists.length ? `<div class="card list">${lists.map(listRow).join('')}</div>` : ''}
+        <button class="btn ghost block" data-act="newList" data-country="${esc(code)}">${I.plus} 建立${esc(c.name)}行李清單</button>
+      </section>` : ''}`,
+    fab: fabHTML(newHref),
+  };
+}
+
+/* ---------- 地點列表 ---------- */
+function filteredPlaces() {
+  const f = S.ui.pf;
+  const q = f.q.trim().toLowerCase();
+  let ps = S.data.places.filter(p =>
+    (f.status === 'all' || p.status === f.status) &&
+    (f.cat === 'all' || p.category === f.cat) &&
+    (f.country === 'all' || p.country === (f.country === '_' ? '' : f.country)) &&
+    (!f.rec || (isVisited(p) && p.recommend)));
+  if (q) {
+    ps = ps.filter(p => {
+      const c = countryInfo(p.country);
+      return [p.name, p.region, p.address, p.notes, c.name, c.en, catOf(p.category).name, ...p.tags, p.lodging && p.lodging.room]
+        .some(x => x && String(x).toLowerCase().includes(q));
+    });
+  }
+  return sortPlaces(ps, f.sort);
+}
+function placeResultsHTML() {
+  if (!S.data.places.length) {
+    return `<div class="empty"><div class="empty-icon">📍</div><h2>還沒有地點</h2><p>新增你去過或想去的地方吧！</p>
+      <a class="btn primary" href="#/place/new">${I.plus} 新增地點</a>
+      <button class="btn ghost" data-act="loadSample">載入範例資料</button></div>`;
+  }
+  const ps = filteredPlaces();
+  if (!ps.length) return '<div class="empty small">沒有符合條件的地點</div>';
+  return `<p class="result-count">共 ${ps.length} 個地點</p><div class="card list">${ps.map(p => placeCard(p)).join('')}</div>`;
+}
+function viewPlaces() {
+  const f = S.ui.pf;
+  const all = S.data.places;
+  const nV = all.filter(isVisited).length;
+  const codes = [...new Set(all.map(p => p.country))].map(countryInfo).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+  return {
+    title: '所有地點', tab: 'places',
+    body: `
+      <div class="searchbar">${I.search}<input id="placeSearch" data-live="places" type="search" placeholder="搜尋名稱、城市、標籤、心得…" value="${esc(f.q)}" autocomplete="off"></div>
+      <div class="seg">${segBtn('pf.status', 'all', f.status, '全部', all.length)}${segBtn('pf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('pf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
+      <div class="filters">
+        <select data-chg="pf" data-k="cat" aria-label="類別">
+          <option value="all">全部類別</option>
+          ${CATEGORIES.map(ct => `<option value="${ct.id}" ${f.cat === ct.id ? 'selected' : ''}>${ct.icon} ${ct.name}</option>`).join('')}
+        </select>
+        <select data-chg="pf" data-k="country" aria-label="國家">
+          <option value="all">全部國家</option>
+          ${codes.map(c => `<option value="${esc(c.code || '_')}" ${f.country === (c.code || '_') ? 'selected' : ''}>${c.flag} ${esc(c.name)}</option>`).join('')}
+        </select>
+        <select data-chg="pf" data-k="sort" aria-label="排序">
+          <option value="recent" ${f.sort === 'recent' ? 'selected' : ''}>最近更新</option>
+          <option value="rating" ${f.sort === 'rating' ? 'selected' : ''}>我的評分</option>
+          <option value="ext" ${f.sort === 'ext' ? 'selected' : ''}>平台評分</option>
+          <option value="name" ${f.sort === 'name' ? 'selected' : ''}>名稱</option>
+        </select>
+        <button class="chip ${f.rec ? 'on' : ''}" data-act="togglePfRec">👍 只看推薦</button>
+      </div>
+      <div id="placeResults">${placeResultsHTML()}</div>`,
+    fab: fabHTML('#/place/new'),
+  };
+}
+
+/* ---------- 地點詳情 ---------- */
+function ratingRows(p) {
+  const rows = [];
+  if (p.google && p.google.rating) rows.push({ name: 'Google', color: '#4285F4', rating: p.google.rating, max: 5, count: p.google.count, url: p.google.uri, auto: true });
+  p.extRatings.forEach((r, i) => {
+    if (r.rating == null && !r.url) return;
+    const pl = PLATFORM_MAP[r.platform] || PLATFORM_MAP.other;
+    rows.push({ i, name: r.platform === 'other' && r.label ? r.label : pl.name, color: pl.color, rating: r.rating, max: r.max || pl.max, count: r.count, url: r.url });
+  });
+  return rows;
+}
+function viewPlace(id) {
+  const p = placeById(id);
+  if (!p) return notFound();
+  const cat = catOf(p.category);
+  const c = countryInfo(p.country);
+  const visited = isVisited(p);
+  const key = S.data.settings.googleKey;
+  const rows = ratingRows(p);
+
+  const gallery = p.photos.length
+    ? `<div class="gallery ${p.photos.length === 1 ? 'single' : ''}">${p.photos.map(ph => `<img data-photo="${esc(ph)}" data-act="viewPhoto" data-pid="${esc(p.id)}" data-id="${esc(ph)}" alt="">`).join('')}</div>`
+    : `<div class="place-cover cat-${esc(p.category)}"><span>${cat.icon}</span></div>`;
+
+  const lod = p.category === 'lodging' && p.lodging ? p.lodging : null;
+  const infoRows = [
+    p.address && ['地址', `<a href="${esc(mapsUrlOf(p))}" target="_blank" rel="noopener">${esc(p.address)}</a>`],
+    lod && lod.price && ['每晚價格', esc(lod.price)],
+    lod && lod.platform && ['訂房平台', esc(lod.platform)],
+    lod && (lod.checkIn || lod.checkOut) && ['入住／退房', `${fmtDate(lod.checkIn) || '—'} → ${fmtDate(lod.checkOut) || '—'}${daysBetween(lod.checkIn, lod.checkOut) > 1 ? `（${daysBetween(lod.checkIn, lod.checkOut) - 1} 晚）` : ''}`],
+    lod && lod.room && ['房型／備註', esc(lod.room)],
+    p.price && ['價位', '$'.repeat(p.price)],
+    p.google && p.google.phone && ['電話', `<a href="tel:${esc(p.google.phone.replace(/\s/g, ''))}">${esc(p.google.phone)}</a>`],
+    p.google && p.google.website && ['官網', `<a href="${esc(normUrl(p.google.website))}" target="_blank" rel="noopener">${esc(p.google.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>`],
+  ].filter(Boolean);
+
+  const g = p.google;
+  const reviews = g && Array.isArray(g.reviews) ? g.reviews : [];
+
+  const pk = prevKey();
+  const back = pk && LIST_ROUTE.test(pk) ? pk : `#/country/${encodeURIComponent(p.country || '_')}`;
+  const tab = /^#\/(countries|country\/)/.test(back) ? 'countries' : /^#\/list/.test(back) ? 'lists' : 'places';
+  return {
+    title: '', back, tab, cls: 'no-top-pad',
+    actions: `<a class="icon-btn" href="#/place/${esc(p.id)}/edit" aria-label="編輯">${I.edit}</a>`,
+    body: `
+      ${gallery}
+      <section class="place-head">
+        <div class="badges">
+          <span class="badge ${visited ? 'visited' : 'wish'}">${visited ? '✓ 已去過' : '♡ 想去・待評'}</span>
+          ${visited && p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}
+          <span class="badge neutral">${cat.icon} ${cat.name}</span>
+        </div>
+        <h2 class="place-name">${esc(p.name)}</h2>
+        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${c.flag} ${esc(c.name)}</a>${p.region ? ` <span class="sep">›</span> ${esc(p.region)}` : ''}</p>
+        ${p.tags.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
+      </section>
+
+      ${visited ? `
+      <section class="card pad">
+        <h3 class="card-title">我的評價</h3>
+        <div class="my-rating">${starsHTML(p.rating, 'lg')}<span class="rating-text">${p.rating ? RATING_WORDS[p.rating] : '尚未評分'}</span></div>
+        ${p.visitDate ? `<p class="muted small icon-line">${I.calendar} 造訪於 ${fmtDate(p.visitDate)}</p>` : ''}
+        ${p.notes ? `<p class="notes">${esc(p.notes)}</p>` : '<p class="muted">還沒寫心得，點右上角「編輯」補上吧。</p>'}
+      </section>` : `
+      <section class="card pad wish-card">
+        <h3 class="card-title">想去的原因／筆記</h3>
+        ${p.notes ? `<p class="notes">${esc(p.notes)}</p>` : '<p class="muted">還沒有筆記</p>'}
+        <button class="btn primary block" data-act="markVisited" data-id="${esc(p.id)}">${I.check} 我去過了！寫下評價</button>
+      </section>`}
+
+      ${infoRows.length ? `<section class="card pad"><h3 class="card-title">${lod ? '🏨 住宿資訊' : '資訊'}</h3>
+        <dl class="info">${infoRows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>` : ''}
+
+      <section class="card pad">
+        <div class="card-head"><h3 class="card-title">各平台評分</h3><button class="btn sm ghost" data-act="addExtRating" data-id="${esc(p.id)}">${I.plus} 記錄</button></div>
+        ${rows.length ? `<div class="rate-list">${rows.map(r => `
+          <div class="rate-row">
+            <span class="plat-badge" style="--c:${r.color}">${esc(r.name)}</span>
+            <span class="rate-val">${r.rating != null ? `<b>${esc(r.rating)}</b><small>/${r.max}</small>` : '<small>—</small>'}</span>
+            <span class="rate-bar"><span style="width:${r.rating != null ? Math.min(100, r.rating / r.max * 100) : 0}%"></span></span>
+            <span class="rate-count">${r.count ? fmtNum(r.count) + ' 則' : ''}</span>
+            ${r.url ? `<a class="icon-btn sm" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="開啟 ${esc(r.name)}">${I.ext}</a>` : '<span class="icon-btn sm placeholder"></span>'}
+            ${r.i != null ? `<button class="icon-btn sm" data-act="delExtRating" data-id="${esc(p.id)}" data-i="${r.i}" aria-label="刪除">${I.x}</button>` : '<span class="icon-btn sm placeholder"></span>'}
+          </div>`).join('')}</div>` : '<p class="muted small">還沒有記錄。可以把 Google、Booking、Tripadvisor 等平台的分數記下來比較。</p>'}
+        ${key
+          ? `<button class="btn outline block" data-act="fetchGoogle" data-id="${esc(p.id)}">${I.refresh} ${g ? '更新 Google 評分與評論' : '從 Google 帶入評分與評論'}</button>`
+          : '<p class="hint">想在這裡直接顯示 Google 評分與評論？到 <a href="#/settings">設定</a> 填入 Google API 金鑰（選用）。沒有金鑰也可以用下方按鈕直接開啟 Google 評論。</p>'}
+      </section>
+
+      ${g ? `
+      <section class="card pad">
+        <div class="card-head"><h3 class="card-title">Google 評論</h3><span class="muted small">${g.fetchedAt ? new Date(g.fetchedAt).toLocaleDateString('zh-TW') + ' 更新' : ''}</span></div>
+        <div class="g-summary">
+          <span class="g-big">${g.rating ? esc(g.rating) : '—'}</span>
+          <div>${starsHTML(Math.round(g.rating || 0))}<div class="muted small">${g.count ? fmtNum(g.count) + ' 則評論' : '尚無評論'}${g.name && g.name !== p.name ? ` · ${esc(g.name)}` : ''}</div></div>
+        </div>
+        ${Array.isArray(g.hours) && g.hours.length ? `<details class="hours"><summary>營業時間</summary><ul>${g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : ''}
+        ${reviews.map(r => `
+          <div class="review">
+            <div class="review-head"><b>${r.authorUri ? `<a href="${esc(normUrl(r.authorUri))}" target="_blank" rel="noopener">${esc(r.author)}</a>` : esc(r.author)}</b>${starsHTML(r.rating, 'sm')}<span class="muted small">${esc(r.time)}</span></div>
+            ${r.text ? `<p class="review-text" data-act="expand">${esc(r.text)}</p>` : ''}
+          </div>`).join('')}
+        <div class="btn-row">
+          ${g.uri ? `<a class="btn ghost sm" href="${esc(normUrl(g.uri))}" target="_blank" rel="noopener">在 Google 地圖看全部評論 ${I.ext}</a>` : ''}
+          ${key ? `<button class="btn ghost sm" data-act="fetchGoogle" data-id="${esc(p.id)}" data-research="1">不是這個地點？重新搜尋</button>` : ''}
+        </div>
+        <p class="attrib">評論內容來源：Google</p>
+      </section>` : ''}
+
+      <section class="card pad">
+        <h3 class="card-title">查評論・找資訊</h3>
+        <div class="link-grid">${searchLinks(p).map(l => `
+          <a class="link-btn" href="${esc(l.url)}" target="_blank" rel="noopener">
+            <span class="link-ic" style="background:${l.color}">${esc(l.short)}</span><span class="link-name">${esc(l.name)}</span>${I.ext}
+          </a>`).join('')}</div>
+      </section>
+
+      <div class="btn-row center detail-actions">
+        <a class="btn ghost" href="#/place/${esc(p.id)}/edit">${I.edit} 編輯</a>
+        <button class="btn ghost" data-act="sharePlace" data-id="${esc(p.id)}">${I.share} 分享</button>
+        <button class="btn danger-ghost" data-act="delPlace" data-id="${esc(p.id)}">${I.trash} 刪除</button>
+      </div>
+      <p class="foot">建立於 ${new Date(p.createdAt).toLocaleDateString('zh-TW')} · 更新於 ${new Date(p.updatedAt).toLocaleDateString('zh-TW')}</p>`,
+  };
+}
+
+/* ---------- 新增／編輯地點 ---------- */
+function initForm(id, q) {
+  if (id) {
+    const p = placeById(id);
+    if (!p) return false;
+    S.form = {
+      ...clone(p), key: location.hash, isNew: false,
+      countryText: countryText(p.country), tagsText: p.tags.join('、'),
+      lodging: p.lodging || { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
+      origPhotos: [...p.photos], addedPhotos: [],
+    };
+  } else {
+    const country = q.country != null ? (q.country === '_' ? '' : q.country) : '';
+    S.form = {
+      key: location.hash, isNew: true, id: uid(),
+      name: '', status: q.status === 'wishlist' ? 'wishlist' : 'visited', category: CATEGORY_MAP[q.category] ? q.category : 'attraction',
+      countryText: countryText(country), region: '', address: '', mapsUrl: '',
+      rating: 0, recommend: false, visitDate: '', notes: '', price: 0, tagsText: '',
+      extRatings: [], photos: [], google: null,
+      lodging: { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
+      origPhotos: [], addedPhotos: [],
+    };
+  }
+  return true;
+}
+function discardForm() {
+  const f = S.form;
+  S.form = null;
+  if (!f) return;
+  for (const ph of f.addedPhotos) DB.delPhoto(ph).catch(() => {});
+}
+function extRowHTML(r, i) {
+  const pl = PLATFORM_MAP[r.platform] || PLATFORM_MAP.other;
+  return `<div class="ext-row">
+    <select data-bind="extRatings.${i}.platform" data-rerender aria-label="平台">${PLATFORMS.map(x => `<option value="${x.id}" ${x.id === r.platform ? 'selected' : ''}>${x.name}</option>`).join('')}</select>
+    ${r.platform === 'other' ? `<input class="ext-label" data-bind="extRatings.${i}.label" value="${esc(r.label)}" placeholder="平台名稱">` : ''}
+    <span class="ext-score"><input type="number" step="0.1" min="0" max="${pl.max}" inputmode="decimal" data-bind="extRatings.${i}.rating" value="${r.rating ?? ''}" placeholder="分數" aria-label="分數"><small>/${pl.max}</small></span>
+    <input type="number" min="0" inputmode="numeric" data-bind="extRatings.${i}.count" value="${r.count || ''}" placeholder="評論數" aria-label="評論數">
+    <input class="ext-url" type="url" inputmode="url" data-bind="extRatings.${i}.url" value="${esc(r.url)}" placeholder="連結（選填）" aria-label="連結">
+    <button type="button" class="icon-btn sm danger" data-act="formDelExt" data-i="${i}" aria-label="刪除">${I.trash}</button>
+  </div>`;
+}
+function viewPlaceForm(id, q) {
+  if (!S.form || S.form.key !== location.hash) {
+    if (!initForm(id, q)) return notFound();
+  }
+  const f = S.form;
+  const visited = f.status === 'visited';
+  const code = resolveCountry(f.countryText);
+  const back = f.isNew ? (prevKey() || (q.country != null ? `#/country/${encodeURIComponent(q.country || '_')}` : '#/places')) : `#/place/${f.id}`;
+  return {
+    title: f.isNew ? '新增地點' : '編輯地點', back, hideNav: true, tab: 'places',
+    body: `
+    <form class="form" data-submit="savePlace" novalidate autocomplete="off">
+      <div class="seg big">
+        <button type="button" class="seg-btn ${visited ? 'on visited' : ''}" data-act="formSet" data-k="status" data-v="visited">✓ 已去過・推薦</button>
+        <button type="button" class="seg-btn ${!visited ? 'on wish' : ''}" data-act="formSet" data-k="status" data-v="wishlist">♡ 想去・待評</button>
+      </div>
+
+      <section class="card pad">
+        <label class="field"><span>名稱 <em>*</em></span><input id="fName" data-bind="name" value="${esc(f.name)}" placeholder="例：清水寺、一蘭拉麵、XX 飯店"></label>
+        <div class="field"><span>類別</span>
+          <div class="cat-grid">${CATEGORIES.map(ct => `<button type="button" class="cat-btn ${f.category === ct.id ? 'on' : ''}" data-act="formSet" data-k="category" data-v="${ct.id}"><span>${ct.icon}</span>${ct.name}</button>`).join('')}</div>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>國家／地區 <em>*</em></span>
+            <span class="input-flag"><span id="countryFlag">${code ? countryInfo(code).flag : '🌐'}</span><input id="fCountry" data-bind="countryText" data-live="countryInput" list="allCountries" value="${esc(f.countryText)}" placeholder="輸入或選擇，例：日本"></span>
+          </label>
+          <label class="field"><span>區域／城市</span><input data-bind="region" list="regionList" value="${esc(f.region)}" placeholder="例：東京、京都"></label>
+        </div>
+        <datalist id="regionList">${regionOptions(code)}</datalist>
+        <label class="field"><span>地址</span><input data-bind="address" value="${esc(f.address)}" placeholder="選填"></label>
+        <label class="field"><span>Google 地圖連結</span><input data-bind="mapsUrl" type="url" inputmode="url" value="${esc(f.mapsUrl)}" placeholder="選填：貼上 Google 地圖的分享連結"></label>
+      </section>
+
+      ${visited ? `
+      <section class="card pad">
+        <h3 class="card-title">我的評價</h3>
+        <div class="star-input">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= f.rating ? 'on' : ''}" data-act="formSet" data-k="rating" data-v="${i}" aria-label="${i} 星">★</button>`).join('')}
+          <span class="rating-text">${RATING_WORDS[f.rating] || '點星星評分'}</span></div>
+        <label class="switch-row"><input type="checkbox" data-bind="recommend" ${f.recommend ? 'checked' : ''}><span class="switch"></span><span>👍 推薦給朋友</span></label>
+        <label class="field"><span>造訪日期</span><input type="date" data-bind="visitDate" value="${esc(f.visitDate)}"></label>
+        <label class="field"><span>心得評論</span><textarea data-bind="notes" rows="5" placeholder="好吃嗎？值得去嗎？有什麼小撇步？">${esc(f.notes)}</textarea></label>
+      </section>` : `
+      <section class="card pad">
+        <h3 class="card-title">想去的原因／筆記</h3>
+        <label class="field"><textarea data-bind="notes" rows="4" placeholder="在哪裡看到的？想吃什麼、想做什麼？">${esc(f.notes)}</textarea></label>
+      </section>`}
+
+      ${f.category === 'lodging' ? `
+      <section class="card pad">
+        <h3 class="card-title">🏨 住宿資訊</h3>
+        <div class="field-row">
+          <label class="field"><span>每晚價格</span><input data-bind="lodging.price" value="${esc(f.lodging.price)}" placeholder="例：NT$3,200"></label>
+          <label class="field"><span>訂房平台</span><input data-bind="lodging.platform" list="bookingList" value="${esc(f.lodging.platform)}" placeholder="例：Booking.com"></label>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>入住日期</span><input type="date" data-bind="lodging.checkIn" value="${esc(f.lodging.checkIn)}"></label>
+          <label class="field"><span>退房日期</span><input type="date" data-bind="lodging.checkOut" value="${esc(f.lodging.checkOut)}"></label>
+        </div>
+        <label class="field"><span>房型／備註</span><input data-bind="lodging.room" value="${esc(f.lodging.room)}" placeholder="例：雙人房含早餐、走路 3 分鐘到車站"></label>
+        <datalist id="bookingList">${['Booking.com', 'Agoda', 'Airbnb', 'Hotels.com', 'Expedia', 'Trip.com', '官網直訂', '旅行社'].map(x => `<option value="${x}"></option>`).join('')}</datalist>
+      </section>` : ''}
+
+      <section class="card pad">
+        <h3 class="card-title">其他資訊</h3>
+        <div class="field"><span>價位</span>
+          <div class="price-seg">${[1, 2, 3, 4].map(n => `<button type="button" class="${f.price === n ? 'on' : ''}" data-act="formSet" data-k="price" data-v="${n}">${'$'.repeat(n)}</button>`).join('')}</div>
+        </div>
+        <label class="field"><span>標籤</span><input data-bind="tagsText" value="${esc(f.tagsText)}" placeholder="用逗號或頓號分隔，例：夜景、親子、排隊名店"></label>
+      </section>
+
+      <section class="card pad">
+        <div class="card-head"><h3 class="card-title">各平台評分</h3><button type="button" class="btn sm ghost" data-act="formAddExt">${I.plus} 新增平台</button></div>
+        ${f.extRatings.length ? f.extRatings.map(extRowHTML).join('') : '<p class="muted small">記錄 Google、Booking、Agoda、Tripadvisor 等平台的分數，方便比較要住哪、吃哪家。</p>'}
+      </section>
+
+      <section class="card pad">
+        <div class="card-head"><h3 class="card-title">照片</h3><span class="muted small">${f.photos.length}/${MAX_PHOTOS}</span></div>
+        <div class="photo-grid">
+          ${f.photos.map(ph => `<div class="photo-item"><img data-photo="${esc(ph)}" alt=""><button type="button" class="photo-del" data-act="formDelPhoto" data-id="${esc(ph)}" aria-label="移除照片">${I.x}</button></div>`).join('')}
+          ${f.photos.length < MAX_PHOTOS ? `<label class="photo-add">${I.camera}<span>加入照片</span><input type="file" accept="image/*" multiple data-chg="addPhotos" hidden></label>` : ''}
+        </div>
+      </section>
+
+      <div class="form-actions">
+        <a class="btn ghost" href="${back}" data-act="back" data-href="${back}">取消</a>
+        <button type="submit" class="btn primary">${I.check} 儲存</button>
+      </div>
+    </form>`,
+  };
+}
+
+/* ---------- 行李清單 ---------- */
+function listRow(l) {
+  const { total, done, pct } = listProgress(l);
+  const c = l.country ? countryInfo(l.country) : null;
+  const days = daysBetween(l.startDate, l.endDate);
+  const until = daysUntil(l.startDate);
+  const dates = l.startDate ? `${fmtShort(l.startDate)}${l.endDate ? ' – ' + fmtShort(l.endDate) : ''}` : '';
+  const meta = [c && c.name, dates, days && `${days} 天`].filter(Boolean).join(' · ');
+  return `<a class="row list-row" href="#/list/${esc(l.id)}">
+    <span class="flag-lg">${c ? c.flag : '🧳'}</span>
+    <span class="row-main"><b>${esc(l.name)}</b><small>${esc(meta || '未設定日期')}</small>
+      <span class="progress sm"><span style="width:${pct}%"></span></span>
+    </span>
+    <span class="list-right"><b>${done}/${total}</b>${until != null && until > 0 ? `<small>還有 ${until} 天</small>` : until === 0 ? '<small class="today">今天出發</small>' : ''}</span>
+  </a>`;
+}
+function viewLists() {
+  const today = localDate();
+  const ls = [...S.data.lists].sort((a, b) => {
+    const ua = a.startDate && a.startDate >= today, ub = b.startDate && b.startDate >= today;
+    if (ua !== ub) return ub - ua;
+    if (ua && ub) return a.startDate.localeCompare(b.startDate);
+    return b.updatedAt - a.updatedAt;
+  });
+  return {
+    title: '行李清單', tab: 'lists',
+    actions: `<a class="icon-btn" href="#/templates" aria-label="管理範本" title="管理範本">${I.layers}</a>`,
+    body: ls.length ? `
+      <div class="card list">${ls.map(listRow).join('')}</div>
+      <p class="hint center">想調整預設項目？到 <a href="#/templates">範本管理</a> 修改。</p>` : `
+      <div class="empty">
+        <div class="empty-icon">🧳</div>
+        <h2>出發前，一項都不漏</h2>
+        <p>從「證件、衣物、盥洗、電子產品、海島、滑雪…」等範本組合出你的行李清單，項目都可以自由編輯。</p>
+        <button class="btn primary" data-act="newList">${I.plus} 建立行李清單</button>
+        <a class="btn ghost" href="#/templates">${I.layers} 管理範本</a>
+      </div>`,
+    fab: `<button class="fab" data-act="newList" aria-label="新增清單">${I.plus}<span>新增清單</span></button>`,
+  };
+}
+function checklistHTML(o, kind, edit, hide) {
+  const isTpl = kind === 'tpl';
+  const cats = o.categories.map((cat, ci) => {
+    const items = cat.items;
+    const done = items.filter(i => i.checked).length;
+    const collapsed = !edit && S.ui.collapsed[cat.id];
+    const shown = hide && !isTpl && !edit ? items.filter(i => !i.checked) : items;
+    const head = edit ? `
+        <input class="cl-cat-name" value="${esc(cat.name)}" data-chg="cl" data-f="catName" aria-label="分類名稱">
+        <span class="cl-tools">
+          <button class="icon-btn sm" data-act="clMoveCat" data-d="-1" ${ci === 0 ? 'disabled' : ''} aria-label="上移">${I.up}</button>
+          <button class="icon-btn sm" data-act="clMoveCat" data-d="1" ${ci === o.categories.length - 1 ? 'disabled' : ''} aria-label="下移">${I.down}</button>
+          <button class="icon-btn sm danger" data-act="clDelCat" aria-label="刪除分類">${I.trash}</button>
+        </span>` : `
+        <button class="cl-toggle" data-act="toggleCat">${I.chevD}<span class="cl-cat-title">${esc(cat.name)}</span></button>
+        ${isTpl ? '' : `<span class="cl-count ${items.length && done === items.length ? 'full' : ''}">${done}/${items.length}</span>`}`;
+    const rows = shown.map((it, ii) => edit ? `
+        <li class="cl-item editing" data-item="${esc(it.id)}">
+          <input class="cl-edit-text" value="${esc(it.text)}" data-chg="cl" data-f="itemText" aria-label="項目名稱">
+          <label class="cl-qty-edit" title="數量">×<input type="number" min="1" inputmode="numeric" value="${it.qty || 1}" data-chg="cl" data-f="itemQty" aria-label="數量"></label>
+          ${isTpl ? `<button class="icon-btn sm ${it.perDay ? 'on' : ''}" data-act="clPerDay" title="依旅行天數計算數量" aria-label="依天數計算">📅</button>` : ''}
+          <button class="icon-btn sm" data-act="clMoveItem" data-d="-1" ${ii === 0 ? 'disabled' : ''} aria-label="上移">${I.up}</button>
+          <button class="icon-btn sm" data-act="clMoveItem" data-d="1" ${ii === shown.length - 1 ? 'disabled' : ''} aria-label="下移">${I.down}</button>
+          <button class="icon-btn sm danger" data-act="clDelItem" aria-label="刪除">${I.trash}</button>
+        </li>` : `
+        <li class="cl-item ${it.checked ? 'done' : ''}" data-item="${esc(it.id)}" data-act="clToggle" role="checkbox" aria-checked="${it.checked}" tabindex="0">
+          <span class="cl-check">${I.check}</span>
+          <span class="cl-text">${esc(it.text)}</span>
+          ${it.qty > 1 ? `<span class="cl-qty">×${it.qty}</span>` : ''}
+        </li>`).join('');
+    return `<section class="cl-cat card ${collapsed ? 'collapsed' : ''}" data-cat="${esc(cat.id)}">
+      <header class="cl-head">${head}</header>
+      <ul class="cl-items">${rows}${hide && !isTpl && !shown.length && items.length ? '<li class="cl-empty">這一類都準備好了 ✓</li>' : ''}${!items.length ? '<li class="cl-empty">還沒有項目</li>' : ''}</ul>
+      <form class="cl-add" data-submit="clAddItem">
+        ${I.plus}<input name="text" placeholder="新增項目…（可寫「襪子 x5」）" autocomplete="off" enterkeyhint="done" aria-label="新增項目">
+        <button class="btn sm primary" type="submit">加入</button>
+      </form>
+    </section>`;
+  }).join('');
+  return `<div class="checklist" data-kind="${kind}" data-oid="${esc(o.id)}">
+    ${cats || '<div class="empty small">還沒有任何分類</div>'}
+    <button class="btn ghost block add-cat" data-act="clAddCat">${I.plus} 新增分類</button>
+  </div>`;
+}
+function viewList(id) {
+  const l = listById(id);
+  if (!l) return notFound();
+  const edit = S.ui.listEdit === id;
+  const hide = S.ui.hideDone;
+  const { total, done, pct } = listProgress(l);
+  const c = l.country ? countryInfo(l.country) : null;
+  const days = daysBetween(l.startDate, l.endDate);
+  const until = daysUntil(l.startDate);
+  const dates = l.startDate ? `${fmtDate(l.startDate)}${l.endDate ? ' – ' + fmtShort(l.endDate) : ''}` : '未設定日期';
+  const wishes = l.country ? S.data.places.filter(p => p.country === l.country && !isVisited(p)) : [];
+  return {
+    title: esc(l.name), back: '#/lists', tab: 'lists',
+    actions: `<button class="icon-btn" data-act="listMenu" data-id="${esc(l.id)}" aria-label="更多">${I.more}</button>`,
+    body: `
+      <section class="card pad list-head">
+        <div class="list-meta">
+          <span class="flag-lg">${c ? c.flag : '🧳'}</span>
+          <div><b>${c ? esc(c.name) : '未指定目的地'}</b>
+            <small>${dates}${days ? ` · ${days} 天` : ''}${until > 0 ? ` · 還有 ${until} 天出發` : until === 0 ? ' · 今天出發！' : ''}</small></div>
+        </div>
+        <div class="progress lg"><span style="width:${pct}%"></span></div>
+        <div class="progress-text"><span>已完成 <b>${done}</b> / ${total}</span><span>${total && pct === 100 ? '全部準備好了 🎉' : pct + '%'}</span></div>
+        <div class="list-tools">
+          <button class="chip ${hide ? 'on' : ''}" data-act="toggleHideDone">${hide ? I.eye : I.eyeOff} ${hide ? '顯示已完成' : '隱藏已完成'}</button>
+          <button class="chip ${edit ? 'on' : ''}" data-act="toggleListEdit" data-id="${esc(l.id)}">${edit ? I.check : I.edit} ${edit ? '完成編輯' : '編輯項目'}</button>
+        </div>
+        ${l.notes ? `<p class="notes small">${esc(l.notes)}</p>` : ''}
+      </section>
+      ${wishes.length ? `<a class="card pad wish-link" href="#/country/${encodeURIComponent(l.country)}">🔖 ${esc(c.name)}有 <b>${wishes.length}</b> 個想去的地點，出發前看一下 ${I.chevR}</a>` : ''}
+      ${checklistHTML(l, 'list', edit, hide)}`,
+  };
+}
+
+/* ---------- 範本 ---------- */
+function viewTemplates() {
+  return {
+    title: '行李清單範本', back: '#/lists', tab: 'lists',
+    body: `
+      <p class="hint">範本是建立行李清單時的起點，可以自由新增、修改。修改範本不會影響已經建立的清單。</p>
+      <div class="card list">${S.data.templates.map(t => {
+        const n = t.categories.reduce((s, c) => s + c.items.length, 0);
+        return `<a class="row" href="#/template/${esc(t.id)}"><span class="tpl-icon">${esc(t.icon)}</span>
+          <span class="row-main"><b>${esc(t.name)}</b><small>${t.categories.length} 個分類 · ${n} 個項目</small></span>${I.chevR}</a>`;
+      }).join('') || '<div class="empty small">沒有範本</div>'}</div>
+      <div class="btn-row">
+        <button class="btn primary" data-act="newTpl">${I.plus} 新增範本</button>
+        <button class="btn ghost" data-act="restoreTpl">${I.refresh} 補回預設範本</button>
+      </div>`,
+  };
+}
+function viewTemplate(id) {
+  const t = tplById(id);
+  if (!t) return notFound();
+  return {
+    title: '編輯範本', back: '#/templates', tab: 'lists',
+    body: `
+      <section class="card pad">
+        <div class="field-row tpl-fields">
+          <label class="field icon-field"><span>圖示</span><input value="${esc(t.icon)}" data-chg="tplField" data-f="icon" data-id="${esc(t.id)}" maxlength="8"></label>
+          <label class="field"><span>範本名稱</span><input value="${esc(t.name)}" data-chg="tplField" data-f="name" data-id="${esc(t.id)}"></label>
+        </div>
+      </section>
+      ${checklistHTML(t, 'tpl', true, false)}
+      <p class="hint">📅 亮起的項目，建立清單時會依旅行天數自動計算數量（最多 7）。</p>
+      <button class="btn danger-ghost block" data-act="delTpl" data-id="${esc(t.id)}">${I.trash} 刪除這個範本</button>`,
+  };
+}
+
+/* ---------- 設定 ---------- */
+function viewSettings() {
+  const st = stats();
+  const key = S.data.settings.googleKey || '';
+  const photoCount = S.data.places.reduce((s, p) => s + p.photos.length, 0);
+  const last = S.data.settings.lastBackup;
+  return {
+    title: '設定', tab: 'settings',
+    body: `
+      <section class="card pad">
+        <h3 class="card-title">📊 我的資料</h3>
+        <div class="mini-stats">
+          <div><b>${st.total}</b><span>地點</span></div>
+          <div><b>${st.countriesAll}</b><span>國家／地區</span></div>
+          <div><b>${S.data.lists.length}</b><span>行李清單</span></div>
+          <div><b>${photoCount}</b><span>照片</span></div>
+        </div>
+      </section>
+
+      ${S.installEvt ? `<section class="card pad install-card"><h3 class="card-title">📲 安裝成 APP</h3>
+        <p class="muted small">安裝後可以從桌面／主畫面直接開啟，離線也能使用。</p>
+        <button class="btn primary" data-act="install">安裝</button></section>` : ''}
+
+      <section class="card pad">
+        <h3 class="card-title">💾 備份與還原</h3>
+        <p class="muted small">所有資料只儲存在「這台裝置的這個瀏覽器」裡。建議定期匯出備份；換手機、換電腦時用匯入還原。</p>
+        <div class="btn-row">
+          <button class="btn primary" data-act="exportData">${I.download} 匯出備份</button>
+          <label class="btn ghost">${I.upload} 匯入備份<input type="file" accept=".json,application/json" data-chg="importData" hidden></label>
+        </div>
+        <p class="muted small">${last ? '上次備份：' + new Date(last).toLocaleString('zh-TW') : '還沒有備份過'}</p>
+      </section>
+
+      <section class="card pad">
+        <h3 class="card-title">🧳 行李清單範本</h3>
+        <a class="row plain" href="#/templates"><span class="row-main"><b>管理範本</b><small>目前有 ${S.data.templates.length} 個範本</small></span>${I.chevR}</a>
+      </section>
+
+      <section class="card pad">
+        <h3 class="card-title">🔑 Google 評論自動帶入（選用）</h3>
+        <p class="muted small">不設定也能用：每個地點都有「查評論」按鈕，可一鍵開啟 Google 地圖、Google 評論、Tripadvisor、Booking、Agoda 等。
+        若想在 APP 內直接顯示 Google 評分、營業時間與最新評論，可以填入你自己的 Google Maps Platform API 金鑰。</p>
+        <label class="field"><span>API 金鑰</span><input id="gkey" type="password" value="${esc(key)}" placeholder="AIza…" autocomplete="off" spellcheck="false"></label>
+        <div class="btn-row">
+          <button class="btn primary" data-act="saveGKey">儲存金鑰</button>
+          ${key ? '<button class="btn ghost" data-act="clearGKey">移除金鑰</button>' : ''}
+        </div>
+        <details class="help"><summary>如何取得金鑰？</summary>
+          <ol>
+            <li>到 Google Cloud Console 建立專案並設定帳單（每月有免費額度，個人使用通常不會超過）。</li>
+            <li>在「API 和服務」中啟用 <b>Maps JavaScript API</b> 與 <b>Places API (New)</b>。</li>
+            <li>建立 API 金鑰，並在「應用程式限制」選「網站」，填入你開啟這個 APP 的網址，避免被盜用。</li>
+            <li>把金鑰貼到上方並儲存，接著到任一地點按「從 Google 帶入評分與評論」。</li>
+          </ol>
+        </details>
+      </section>
+
+      <section class="card pad">
+        <h3 class="card-title">📱 加到手機主畫面</h3>
+        <p class="muted small"><b>iPhone</b>：用 Safari 開啟這個網址 → 分享按鈕 → 「加入主畫面」。<br><b>Android</b>：用 Chrome 開啟 → 右上選單 → 「安裝應用程式」或「加到主畫面」。</p>
+      </section>
+
+      <section class="card pad">
+        <h3 class="card-title">🧪 其他</h3>
+        <div class="btn-row">
+          <button class="btn ghost" data-act="loadSample">載入範例資料</button>
+          <button class="btn danger-ghost" data-act="clearAll">${I.trash} 清除所有資料</button>
+        </div>
+      </section>
+      <p class="foot">旅遊筆記本 v1.0${DB.isFallback ? ' · ⚠️ 目前瀏覽器不支援本機資料庫，關閉後資料可能遺失，請記得匯出備份' : ''}</p>`,
+  };
+}
+
+/* ============================================================
+ * 版面與路由
+ * ============================================================ */
+function navHTML(tab) {
+  const items = [['countries', '足跡', I.globe], ['places', '地點', I.pin], ['lists', '行李清單', I.luggage], ['settings', '設定', I.settings]];
+  return `<nav class="tabbar" aria-label="主選單">
+    <div class="nav-brand"><span>🧭</span>旅遊筆記本</div>
+    ${items.map(([id, label, ic]) => `<a href="#/${id}" class="tab ${tab === id ? 'active' : ''}" ${tab === id ? 'aria-current="page"' : ''}>${ic}<span>${label}</span></a>`).join('')}
+  </nav>`;
+}
+function layout(v) {
+  return `
+    <header class="appbar ${v.back ? '' : 'root'}">
+      ${v.back ? `<a class="icon-btn" href="${v.back}" data-act="back" data-href="${v.back}" aria-label="返回">${I.back}</a>` : ''}
+      <h1 class="appbar-title">${v.title}</h1>
+      <div class="appbar-actions">${v.actions || ''}</div>
+    </header>
+    <main class="content ${v.cls || ''} ${v.hideNav ? 'no-nav' : ''}">${v.body}</main>
+    ${v.fab || ''}
+    ${v.hideNav ? '' : navHTML(v.tab)}`;
+}
+function parseRoute() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [path, qs] = h.split('?');
+  const parts = path.split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch { return s; } });
+  return { parts, query: Object.fromEntries(new URLSearchParams(qs || '')) };
+}
+function route(parts, q) {
+  switch (parts[0]) {
+    case undefined: case 'countries': return viewCountries();
+    case 'country': return viewCountry(parts[1] || '_');
+    case 'places': return viewPlaces();
+    case 'place':
+      if (parts[1] === 'new') return viewPlaceForm(null, q);
+      if (parts[2] === 'edit') return viewPlaceForm(parts[1], q);
+      return viewPlace(parts[1]);
+    case 'lists': return viewLists();
+    case 'list': return viewList(parts[1]);
+    case 'templates': return viewTemplates();
+    case 'template': return viewTemplate(parts[1]);
+    case 'settings': return viewSettings();
+    default: return notFound();
+  }
+}
+/* 簡易導覽堆疊：讓「返回」盡量用瀏覽器上一頁（保留捲動位置、不重複堆疊歷史） */
+const NAV = { stack: [], pending: null };
+const prevKey = () => NAV.stack[NAV.stack.length - 2] || null;
+const LIST_ROUTE = /^#\/(places|countries|country\/|list\/|lists)/;
+function navBack() { NAV.pending = 'pop'; history.back(); }
+function navReplace(h) { NAV.pending = 'replace'; location.replace(h); }
+
+let currentKey = null;
+function render() {
+  const key = location.hash || '#/countries';
+  const changed = key !== currentKey;
+  const y = window.scrollY;
+  let isPop = false;
+  if (changed) {
+    if (currentKey) S.scroll[currentKey] = y;
+    const st = NAV.stack;
+    if (NAV.pending === 'replace' && st.length) st[st.length - 1] = key;
+    else if (NAV.pending === 'pop' || (st.length > 1 && st[st.length - 2] === key)) { st.pop(); isPop = true; if (st.length) st[st.length - 1] = key; else st.push(key); }
+    else st.push(key);
+    NAV.pending = null;
+    if (st.length > 60) st.splice(0, st.length - 60);
+  }
+  if (S.form && S.form.key !== key) discardForm();
+  if (changed) { closeSheet(true); closeLightbox(); }
+  const { parts, query } = parseRoute();
+  let v;
+  try { v = route(parts, query); } catch (e) {
+    console.error(e);
+    v = { title: '發生錯誤', back: '#/countries', body: `<div class="empty"><div class="empty-icon">⚠️</div><p>${esc(e.message)}</p></div>` };
+  }
+  $('#app').innerHTML = layout(v);
+  currentKey = key;
+  window.scrollTo(0, changed ? (isPop ? S.scroll[key] || 0 : 0) : y);
+  hydratePhotos();
+  if (S.ui.focus) { const el = $(S.ui.focus); S.ui.focus = null; if (el) el.focus({ preventScroll: true }); }
+}
+const rerender = () => render();
+const go = h => { location.hash = h; };
+
+/* ============================================================
+ * 對話框、提示、燈箱
+ * ============================================================ */
+function toast(msg, ms = 2600) {
+  let t = $('#toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.tm);
+  toast.tm = setTimeout(() => t.classList.remove('show'), ms);
+}
+function openSheet(html, onDismiss) {
+  closeSheet(true);
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-wrap';
+  wrap.innerHTML = `<div class="sheet-backdrop" data-act="closeSheet"></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grip"></div>${html}</div>`;
+  document.body.append(wrap);
+  document.body.classList.add('no-scroll');
+  S.sheet = { el: wrap, onDismiss };
+  requestAnimationFrame(() => wrap.classList.add('open'));
+  const af = wrap.querySelector('[autofocus]');
+  if (af) setTimeout(() => af.focus(), 60);
+}
+function closeSheet(silent) {
+  if (!S.sheet) return;
+  const { el, onDismiss } = S.sheet;
+  S.sheet = null;
+  el.classList.remove('open');
+  setTimeout(() => el.remove(), 250);
+  document.body.classList.remove('no-scroll');
+  if (!silent && onDismiss) onDismiss();
+}
+function dialog(html) {
+  return new Promise(resolve => {
+    S.sheetResolve = resolve;
+    openSheet(html, () => { S.sheetResolve = null; resolve(null); });
+  });
+}
+function resolveDialog(v) {
+  const r = S.sheetResolve;
+  S.sheetResolve = null;
+  closeSheet(true);
+  if (r) r(v);
+}
+async function confirmDialog(msg, { title = '確認', ok = '確定', danger = false } = {}) {
+  const v = await dialog(`<h3 class="sheet-title">${title}</h3><p class="sheet-msg">${msg}</p>
+    <div class="sheet-actions"><button class="btn ghost" data-act="resolve" data-v="">取消</button>
+    <button class="btn ${danger ? 'danger' : 'primary'}" data-act="resolve" data-v="1">${ok}</button></div>`);
+  return v === '1';
+}
+function promptDialog(title, value = '', placeholder = '') {
+  return dialog(`<h3 class="sheet-title">${title}</h3>
+    <form data-submit="promptOk"><label class="field"><input id="promptInput" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" autofocus></label>
+    <div class="sheet-actions"><button type="button" class="btn ghost" data-act="resolve" data-v="">取消</button><button type="submit" class="btn primary">確定</button></div></form>`)
+    .then(v => (v == null ? null : String(v).trim()));
+}
+function choiceDialog(title, msg, choices) {
+  return dialog(`<h3 class="sheet-title">${title}</h3><p class="sheet-msg">${msg}</p>
+    <div class="menu">${choices.map(c => `<button class="menu-item ${c.cls || ''}" data-act="resolve" data-v="${esc(c.v)}">${c.label}</button>`).join('')}
+    <button class="menu-item" data-act="resolve" data-v="">取消</button></div>`);
+}
+function openLightbox(ids, i) {
+  closeLightbox();
+  const lb = document.createElement('div');
+  lb.className = 'lightbox';
+  lb.innerHTML = `<img alt="">
+    <button class="lb-btn lb-close" data-act="lbClose" aria-label="關閉">${I.x}</button>
+    ${ids.length > 1 ? `<button class="lb-btn lb-prev" data-act="lbNav" data-d="-1" aria-label="上一張">${I.back}</button>
+    <button class="lb-btn lb-next" data-act="lbNav" data-d="1" aria-label="下一張">${I.chevR}</button><div class="lb-count"></div>` : ''}`;
+  lb.addEventListener('click', e => { if (e.target === lb) closeLightbox(); });
+  document.body.append(lb);
+  S.lb = { el: lb, ids, i };
+  showLb();
+}
+async function showLb() {
+  if (!S.lb) return;
+  const { el, ids, i } = S.lb;
+  const img = $('img', el);
+  img.src = await photoURL(ids[i]) || '';
+  const cnt = $('.lb-count', el);
+  if (cnt) cnt.textContent = `${i + 1} / ${ids.length}`;
+}
+function closeLightbox() { if (S.lb) { S.lb.el.remove(); S.lb = null; } }
+async function shareText(title, text) {
+  if (navigator.share) {
+    try { await navigator.share({ title, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast('已複製到剪貼簿，可以貼到 LINE 或訊息'); }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.append(ta); ta.select();
+    try { document.execCommand('copy'); toast('已複製到剪貼簿'); } catch { toast('無法複製'); }
+    ta.remove();
+  }
+}
+
+/* ============================================================
+ * 照片
+ * ============================================================ */
+const photoCache = new Map();
+async function photoURL(id) {
+  if (photoCache.has(id)) return photoCache.get(id);
+  const blob = await DB.getPhoto(id);
+  if (!blob) return null;
+  const url = URL.createObjectURL(blob);
+  photoCache.set(id, url);
+  return url;
+}
+async function hydratePhotos(root = document) {
+  for (const img of $$('img[data-photo]', root)) {
+    if (img.src) continue;
+    const url = await photoURL(img.dataset.photo);
+    if (url) img.src = url; else img.classList.add('missing');
+  }
+}
+function decodeImage(file) {
+  if ('createImageBitmap' in window) {
+    return createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => imgFromFile(file));
+  }
+  return imgFromFile(file);
+}
+function imgFromFile(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => { res(im); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('無法讀取這張照片的格式')); };
+    im.src = url;
+  });
+}
+async function compressImage(file, max = 1600, quality = 0.82) {
+  const bmp = await decodeImage(file);
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  if (bmp.close) bmp.close();
+  return new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('照片壓縮失敗'))), 'image/jpeg', quality));
+}
+const blobToDataURL = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+async function dataURLToBlob(u) { return (await fetch(u)).blob(); }
+
+/* ============================================================
+ * Google 地點（選用，需要使用者自己的 API 金鑰）
+ * ============================================================ */
+let gmapsPromise = null;
+let gmapsAuthFailed = false;
+function loadGoogleMaps(key) {
+  if (window.google && google.maps && google.maps.importLibrary) return Promise.resolve();
+  if (gmapsPromise) return gmapsPromise;
+  gmapsPromise = new Promise((resolve, reject) => {
+    window.__gmapsReady = () => resolve();
+    window.gm_authFailure = () => { gmapsAuthFailed = true; };
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&language=zh-TW&callback=__gmapsReady`;
+    s.async = true;
+    s.onerror = () => { gmapsPromise = null; s.remove(); reject(new Error('無法載入 Google Maps，請檢查網路連線')); };
+    document.head.append(s);
+  });
+  return gmapsPromise;
+}
+const withTimeout = (pr, ms) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error(gmapsAuthFailed ? 'AuthFailure' : '逾時，請稍後再試')), ms))]);
+async function gSearch(query) {
+  await withTimeout(loadGoogleMaps(S.data.settings.googleKey), 15000);
+  const { Place } = await google.maps.importLibrary('places');
+  const { places } = await withTimeout(Place.searchByText({
+    textQuery: query,
+    fields: ['id', 'displayName', 'formattedAddress', 'rating', 'userRatingCount'],
+    language: 'zh-TW',
+    maxResultCount: 5,
+  }), 15000);
+  return places || [];
+}
+async function gDetails(id) {
+  const { Place } = await google.maps.importLibrary('places');
+  const place = new Place({ id, requestedLanguage: 'zh-TW' });
+  await withTimeout(place.fetchFields({
+    fields: ['id', 'displayName', 'formattedAddress', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI',
+      'internationalPhoneNumber', 'location', 'regularOpeningHours', 'reviews'],
+  }), 15000);
+  return {
+    placeId: place.id,
+    name: place.displayName || '',
+    address: place.formattedAddress || '',
+    rating: place.rating ?? null,
+    count: place.userRatingCount ?? 0,
+    uri: place.googleMapsURI || '',
+    website: place.websiteURI || '',
+    phone: place.internationalPhoneNumber || '',
+    lat: place.location ? place.location.lat() : null,
+    lng: place.location ? place.location.lng() : null,
+    hours: (place.regularOpeningHours && place.regularOpeningHours.weekdayDescriptions) || [],
+    reviews: (place.reviews || []).map(r => ({
+      author: (r.authorAttribution && r.authorAttribution.displayName) || 'Google 使用者',
+      authorUri: (r.authorAttribution && r.authorAttribution.uri) || '',
+      rating: r.rating || 0,
+      text: r.text || '',
+      time: r.relativePublishTimeDescription || '',
+    })),
+    fetchedAt: Date.now(),
+  };
+}
+function googleErrMsg(e) {
+  const m = String((e && e.message) || e);
+  if (gmapsAuthFailed || /AuthFailure|InvalidKey|API key|ApiNotActivated|RefererNotAllowed|PERMISSION_DENIED|403/i.test(m)) {
+    return 'Google 金鑰無法使用：請確認金鑰正確、已啟用 Maps JavaScript API 與 Places API (New)，且網址限制包含目前網址';
+  }
+  return 'Google 查詢失敗：' + m;
+}
+
+/* ============================================================
+ * 範例資料
+ * ============================================================ */
+function addSampleData() {
+  const now = Date.now();
+  const raw = [
+    { name: '淺草寺', status: 'visited', category: 'attraction', country: 'JP', region: '東京', rating: 5, recommend: true, visitDate: '2025-04-03', notes: '（範例）清晨 7 點前去人很少，雷門和五重塔都很好拍。', tags: ['寺廟', '拍照'], price: 1 },
+    { name: '伏見稻荷大社', status: 'visited', category: 'attraction', country: 'JP', region: '京都', rating: 5, recommend: true, visitDate: '2025-04-06', notes: '（範例）千本鳥居一路往上爬，越上面人越少，記得穿好走的鞋。', tags: ['神社', '健行'] },
+    { name: '黑門市場', status: 'wishlist', category: 'food', country: 'JP', region: '大阪', notes: '（範例）想去吃海鮮，早上去比較新鮮。', tags: ['市場', '海鮮'], price: 2 },
+    { name: '札幌雪祭', status: 'wishlist', category: 'activity', country: 'JP', region: '北海道（札幌・小樽）', notes: '（範例）每年 2 月初舉辦，要提早訂住宿。', tags: ['冬季', '祭典'] },
+    { name: '太魯閣國家公園', status: 'visited', category: 'nature', country: 'TW', region: '花蓮縣', rating: 5, recommend: true, visitDate: '2024-10-12', notes: '（範例）峽谷很壯觀，出發前記得查步道開放狀況。', tags: ['步道', '峽谷'] },
+    { name: '赤崁樓', status: 'visited', category: 'attraction', country: 'TW', region: '台南市', rating: 4, recommend: true, visitDate: '2024-06-01', notes: '（範例）晚上點燈很有氣氛，附近小吃很多。', tags: ['古蹟'] },
+    { name: '恰圖恰週末市集', status: 'wishlist', category: 'shopping', country: 'TH', region: '曼谷', notes: '（範例）只有週末開，很大，記得穿輕便、帶水。', tags: ['市集'], price: 1 },
+    { name: '清邁古城住宿（範例，可改成你訂的飯店）', status: 'wishlist', category: 'lodging', country: 'TH', region: '清邁', notes: '（範例）住古城內，走路就能逛週日夜市。', lodging: { price: 'NT$1,500', platform: 'Agoda', checkIn: '', checkOut: '', room: '雙人房含早餐' } },
+    { name: '景福宮', status: 'wishlist', category: 'attraction', country: 'KR', region: '首爾', notes: '（範例）穿韓服可以免費入場。', tags: ['宮殿', '韓服'] },
+    { name: '羅浮宮', status: 'wishlist', category: 'attraction', country: 'FR', region: '巴黎', notes: '（範例）先上官網預約入場時段。', tags: ['博物館'] },
+  ];
+  raw.forEach((o, i) => S.data.places.push(normPlace({ ...o, id: uid(), createdAt: now - i * 1000, updatedAt: now - i * 1000 })));
+  const start = new Date(); start.setDate(start.getDate() + 30);
+  const end = new Date(start); end.setDate(end.getDate() + 4);
+  const sd = localDate(start), ed = localDate(end);
+  const list = normList({ id: uid(), name: '（範例）東京五日遊', country: 'JP', startDate: sd, endDate: ed, categories: buildCategories(DEFAULT_TEMPLATE_PICK, daysBetween(sd, ed)) });
+  list.categories.forEach(c => c.items.slice(0, 2).forEach(i => { i.checked = true; }));
+  S.data.lists.push(list);
+  save();
+}
+
+/* ============================================================
+ * 動作（點擊）
+ * ============================================================ */
+function clCtx(el) {
+  const w = el.closest('[data-oid]');
+  const kind = w.dataset.kind;
+  const o = kind === 'tpl' ? tplById(w.dataset.oid) : listById(w.dataset.oid);
+  const catEl = el.closest('[data-cat]');
+  const cat = catEl && o ? o.categories.find(c => c.id === catEl.dataset.cat) : null;
+  const itEl = el.closest('[data-item]');
+  const item = itEl && cat ? cat.items.find(i => i.id === itEl.dataset.item) : null;
+  return { kind, o, cat, item };
+}
+function swap(arr, i, j) { if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; }
+function parseItemText(t) {
+  const m = t.match(/^(.*?)\s*[x×＊*]\s*(\d{1,3})$/i);
+  return m && m[1] ? { text: m[1].trim(), qty: Math.max(1, Number(m[2])) } : { text: t.trim(), qty: 1 };
+}
+
+const ACT = {
+  back(el) { const h = el.dataset.href; if (prevKey() === h) navBack(); else go(h); },
+  closeSheet: () => closeSheet(false),
+  resolve: el => resolveDialog(el.dataset.v),
+  lbClose: () => closeLightbox(),
+  lbNav: el => { if (!S.lb) return; S.lb.i = (S.lb.i + Number(el.dataset.d) + S.lb.ids.length) % S.lb.ids.length; showLb(); },
+  expand: el => el.classList.toggle('expanded'),
+
+  setFilter: el => { setPath(S.ui, el.dataset.k, el.dataset.v); rerender(); },
+  togglePfRec: () => { S.ui.pf.rec = !S.ui.pf.rec; rerender(); },
+  gotoPlaces: el => {
+    S.ui.pf = { q: '', status: el.dataset.status || 'all', cat: 'all', country: 'all', sort: el.dataset.rec ? 'rating' : 'recent', rec: !!el.dataset.rec };
+    go('#/places');
+  },
+
+  async loadSample() {
+    if (S.data.places.length && !(await confirmDialog('會加入 10 個範例地點和 1 份範例清單，不會刪除你現有的資料。', { title: '載入範例資料', ok: '載入' }))) return;
+    addSampleData();
+    toast('已載入範例資料 🎉');
+    if (location.hash === '#/countries' || !location.hash) rerender(); else go('#/countries');
+  },
+
+  /* 地點 */
+  viewPhoto: el => { const p = placeById(el.dataset.pid); if (p) openLightbox(p.photos, Math.max(0, p.photos.indexOf(el.dataset.id))); },
+  markVisited(el) {
+    const p = placeById(el.dataset.id);
+    if (!p) return;
+    S.mv = { rating: 0 };
+    openSheet(`<h3 class="sheet-title">去過「${esc(p.name)}」了！</h3>
+      <div class="star-input" id="mvStars">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-act="mvStar" data-v="${i}" aria-label="${i} 星">★</button>`).join('')}<span class="rating-text">點星星評分</span></div>
+      <label class="switch-row"><input type="checkbox" id="mvRec"><span class="switch"></span><span>👍 推薦給朋友</span></label>
+      <label class="field"><span>造訪日期</span><input type="date" id="mvDate" value="${localDate()}"></label>
+      <label class="field"><span>心得評論</span><textarea id="mvNotes" rows="4" placeholder="好吃嗎？值得去嗎？">${esc(p.notes)}</textarea></label>
+      <div class="sheet-actions"><button class="btn ghost" data-act="closeSheet">取消</button><button class="btn primary" data-act="mvSave" data-id="${esc(p.id)}">儲存</button></div>`);
+  },
+  mvStar(el) {
+    const v = Number(el.dataset.v);
+    S.mv.rating = S.mv.rating === v ? 0 : v;
+    $$('#mvStars button').forEach((b, i) => b.classList.toggle('on', i < S.mv.rating));
+    $('#mvStars .rating-text').textContent = RATING_WORDS[S.mv.rating] || '點星星評分';
+  },
+  mvSave(el) {
+    const p = placeById(el.dataset.id);
+    if (!p) return;
+    Object.assign(p, { status: 'visited', rating: S.mv.rating, recommend: $('#mvRec').checked, visitDate: $('#mvDate').value, notes: $('#mvNotes').value.trim() });
+    touch(p);
+    closeSheet(true);
+    toast('已移到「去過」🎉');
+    rerender();
+  },
+  addExtRating(el) {
+    const p = placeById(el.dataset.id);
+    if (!p) return;
+    const used = new Set(p.extRatings.map(r => r.platform));
+    if (p.google) used.add('google');
+    const def = p.category === 'lodging' ? ['booking', 'agoda', 'google'].find(x => !used.has(x)) || 'other' : ['google', 'tripadvisor'].find(x => !used.has(x)) || 'other';
+    openSheet(`<h3 class="sheet-title">記錄平台評分</h3>
+      <label class="field"><span>平台</span><select id="erPlat">${PLATFORMS.map(pl => `<option value="${pl.id}" ${pl.id === def ? 'selected' : ''}>${pl.name}（滿分 ${pl.max}）</option>`).join('')}</select></label>
+      <div class="field-row">
+        <label class="field"><span>分數</span><input id="erRating" type="number" step="0.1" min="0" inputmode="decimal" placeholder="例：4.5" autofocus></label>
+        <label class="field"><span>評論數（選填）</span><input id="erCount" type="number" min="0" inputmode="numeric" placeholder="例：1200"></label>
+      </div>
+      <label class="field"><span>連結（選填）</span><input id="erUrl" type="url" inputmode="url" placeholder="貼上該平台的頁面網址"></label>
+      <div class="sheet-actions"><button class="btn ghost" data-act="closeSheet">取消</button><button class="btn primary" data-act="saveExtRating" data-id="${esc(p.id)}">儲存</button></div>`);
+  },
+  saveExtRating(el) {
+    const p = placeById(el.dataset.id);
+    const plat = $('#erPlat').value;
+    const max = PLATFORM_MAP[plat].max;
+    const rating = parseFloat($('#erRating').value);
+    if (isNaN(rating) || rating < 0) { toast('請輸入分數'); return; }
+    if (rating > max) { toast(`${PLATFORM_MAP[plat].name} 滿分是 ${max}`); return; }
+    p.extRatings.push({ platform: plat, label: '', rating, max, count: parseInt($('#erCount').value, 10) || 0, url: normUrl($('#erUrl').value) });
+    touch(p);
+    closeSheet(true);
+    rerender();
+  },
+  async delExtRating(el) {
+    const p = placeById(el.dataset.id);
+    const i = Number(el.dataset.i);
+    if (!p || !p.extRatings[i]) return;
+    if (!(await confirmDialog('刪除這筆平台評分？', { ok: '刪除', danger: true }))) return;
+    p.extRatings.splice(i, 1);
+    touch(p);
+    rerender();
+  },
+  async fetchGoogle(el) {
+    const p = placeById(el.dataset.id);
+    if (!p) return;
+    if (!S.data.settings.googleKey) { go('#/settings'); return; }
+    const label = el.innerHTML;
+    el.disabled = true;
+    el.textContent = '向 Google 查詢中…';
+    try {
+      let placeId = el.dataset.research ? null : p.google && p.google.placeId;
+      if (!placeId) {
+        const c = countryInfo(p.country);
+        const query = [p.name, p.address || [p.region, c.code ? c.name : ''].filter(Boolean).join(' ')].filter(Boolean).join(' ');
+        const results = await gSearch(query);
+        if (!results.length) { toast('Google 找不到這個地點，試著把名稱或地址寫完整一點'); return; }
+        if (results.length === 1 && !el.dataset.research) placeId = results[0].id;
+        else {
+          placeId = await dialog(`<h3 class="sheet-title">是哪一個地點？</h3>
+            <div class="menu">${results.map(r => `<button class="menu-item g-pick" data-act="resolve" data-v="${esc(r.id)}">
+              <b>${esc(r.displayName)}</b><small>${esc(r.formattedAddress || '')}</small>
+              ${r.rating ? `<small>★ ${esc(r.rating)}（${fmtNum(r.userRatingCount)} 則評論）</small>` : ''}</button>`).join('')}
+            <button class="menu-item" data-act="resolve" data-v="">取消</button></div>`);
+          if (!placeId) return;
+        }
+      }
+      const g = await gDetails(placeId);
+      p.google = g;
+      if (!p.address && g.address) p.address = g.address;
+      touch(p);
+      toast('已帶入 Google 評分與評論');
+    } catch (err) {
+      console.error(err);
+      toast(googleErrMsg(err), 6000);
+    } finally {
+      if (el.isConnected) { el.disabled = false; el.innerHTML = label; }
+      rerender();
+    }
+  },
+  async sharePlace(el) {
+    const p = placeById(el.dataset.id);
+    if (!p) return;
+    const c = countryInfo(p.country);
+    const lines = [`📍 ${p.name}`, `${c.flag} ${c.name}${p.region ? ' · ' + p.region : ''}`];
+    if (isVisited(p) && p.rating) lines.push(`我的評分：${'★'.repeat(p.rating)}${'☆'.repeat(5 - p.rating)}${p.recommend ? '  👍 推薦' : ''}`);
+    if (p.notes) lines.push('', p.notes);
+    lines.push('', mapsUrlOf(p));
+    await shareText(p.name, lines.join('\n'));
+  },
+  async delPlace(el) {
+    const p = placeById(el.dataset.id);
+    if (!p) return;
+    if (!(await confirmDialog(`確定要刪除「${esc(p.name)}」嗎？照片也會一起刪除，無法復原。`, { title: '刪除地點', ok: '刪除', danger: true }))) return;
+    for (const ph of p.photos) DB.delPhoto(ph).catch(() => {});
+    S.data.places = S.data.places.filter(x => x.id !== p.id);
+    save();
+    toast('已刪除');
+    const pk = prevKey();
+    if (pk && LIST_ROUTE.test(pk)) navBack();
+    else navReplace(S.data.places.some(x => x.country === p.country) ? `#/country/${encodeURIComponent(p.country || '_')}` : '#/countries');
+  },
+
+  /* 表單 */
+  formSet(el) {
+    const k = el.dataset.k;
+    let v = el.dataset.v;
+    if (k === 'rating' || k === 'price') { v = Number(v); if (S.form[k] === v) v = 0; }
+    S.form[k] = v;
+    rerender();
+  },
+  formAddExt() {
+    const f = S.form;
+    const used = new Set(f.extRatings.map(r => r.platform));
+    const order = f.category === 'lodging' ? ['booking', 'agoda', 'google', 'airbnb', 'trip', 'hotels'] : ['google', 'tripadvisor', 'tabelog', 'klook', 'kkday'];
+    const plat = order.find(x => !used.has(x)) || 'other';
+    f.extRatings.push({ platform: plat, label: '', rating: null, max: PLATFORM_MAP[plat].max, count: 0, url: '' });
+    rerender();
+  },
+  formDelExt(el) { S.form.extRatings.splice(Number(el.dataset.i), 1); rerender(); },
+  formDelPhoto(el) {
+    const f = S.form;
+    const id = el.dataset.id;
+    f.photos = f.photos.filter(x => x !== id);
+    if (f.addedPhotos.includes(id)) { f.addedPhotos = f.addedPhotos.filter(x => x !== id); DB.delPhoto(id).catch(() => {}); }
+    rerender();
+  },
+
+  /* 行李清單 */
+  newList(el) {
+    const country = (el && el.dataset.country) || '';
+    openSheet(`<h3 class="sheet-title">新增行李清單</h3>
+      <label class="field"><span>清單名稱</span><input id="nlName" value="${country ? esc(countryInfo(country).name) + '之旅' : ''}" placeholder="例：2027 東京五日遊"></label>
+      <label class="field"><span>目的地（選填）</span><input id="nlCountry" list="allCountries" value="${esc(countryText(country))}" placeholder="例：日本"></label>
+      <div class="field-row">
+        <label class="field"><span>出發日</span><input type="date" id="nlStart"></label>
+        <label class="field"><span>回程日</span><input type="date" id="nlEnd"></label>
+      </div>
+      <div class="field"><span>套用範本（可複選）</span>
+        <div class="tpl-grid">${S.data.templates.map(t => `<button type="button" class="tpl-chip ${DEFAULT_TEMPLATE_PICK.includes(t.id) ? 'on' : ''}" data-act="toggleOn" data-tpl="${esc(t.id)}">${esc(t.icon)} ${esc(t.name)}</button>`).join('')}</div>
+      </div>
+      <p class="hint">有填日期的話，上衣、內衣褲、襪子等會依天數自動算好數量。</p>
+      <div class="sheet-actions"><button class="btn ghost" data-act="closeSheet">取消</button><button class="btn primary" data-act="createList">建立清單</button></div>`);
+  },
+  toggleOn: el => el.classList.toggle('on'),
+  createList() {
+    const start = $('#nlStart').value, end = $('#nlEnd').value;
+    if (start && end && end < start) { toast('回程日不能早於出發日'); return; }
+    const country = resolveCountry($('#nlCountry').value);
+    const name = $('#nlName').value.trim() || (country ? countryInfo(country).name + '之旅' : '我的旅行');
+    const tplIds = $$('.sheet .tpl-chip.on').map(b => b.dataset.tpl);
+    const l = { id: uid(), name, country, startDate: start, endDate: end, notes: '', categories: buildCategories(tplIds, daysBetween(start, end)), createdAt: Date.now(), updatedAt: Date.now() };
+    S.data.lists.push(l);
+    save();
+    closeSheet(true);
+    go('#/list/' + l.id);
+  },
+  toggleHideDone() { S.ui.hideDone = !S.ui.hideDone; rerender(); },
+  toggleListEdit(el) { S.ui.listEdit = S.ui.listEdit === el.dataset.id ? null : el.dataset.id; rerender(); },
+  toggleCat(el) { const id = el.closest('[data-cat]').dataset.cat; S.ui.collapsed[id] = !S.ui.collapsed[id]; rerender(); },
+  clToggle(el) {
+    const { o, item } = clCtx(el);
+    if (!item) return;
+    item.checked = !item.checked;
+    touch(o);
+    const prog = listProgress(o);
+    rerender();
+    if (item.checked && prog.total && prog.done === prog.total) toast('全部準備好了，出發吧！🎉');
+  },
+  clPerDay(el) { const { o, item } = clCtx(el); if (!item) return; item.perDay = !item.perDay; touch(o); rerender(); },
+  clMoveItem(el) {
+    const { o, cat, item } = clCtx(el);
+    if (!item) return;
+    const i = cat.items.indexOf(item);
+    swap(cat.items, i, i + Number(el.dataset.d));
+    touch(o); rerender();
+  },
+  clDelItem(el) {
+    const { o, cat, item } = clCtx(el);
+    if (!item) return;
+    cat.items = cat.items.filter(x => x !== item);
+    touch(o); rerender();
+  },
+  clMoveCat(el) {
+    const { o, cat } = clCtx(el);
+    const i = o.categories.indexOf(cat);
+    swap(o.categories, i, i + Number(el.dataset.d));
+    touch(o); rerender();
+  },
+  async clDelCat(el) {
+    const { o, cat } = clCtx(el);
+    if (!cat) return;
+    if (cat.items.length && !(await confirmDialog(`刪除分類「${esc(cat.name)}」和裡面的 ${cat.items.length} 個項目？`, { ok: '刪除', danger: true }))) return;
+    o.categories = o.categories.filter(c => c !== cat);
+    touch(o); rerender();
+  },
+  async clAddCat(el) {
+    const { o } = clCtx(el);
+    const name = await promptDialog('新增分類', '', '例：伴手禮清單、攝影器材');
+    if (!name) return;
+    const cat = { id: uid(), name, items: [] };
+    o.categories.push(cat);
+    touch(o);
+    S.ui.collapsed[cat.id] = false;
+    S.ui.focus = `[data-cat="${cat.id}"] .cl-add input`;
+    rerender();
+  },
+  listMenu(el) {
+    const l = listById(el.dataset.id);
+    if (!l) return;
+    const id = esc(l.id);
+    openSheet(`<h3 class="sheet-title">${esc(l.name)}</h3>
+      <div class="menu">
+        <button class="menu-item" data-act="editListInfo" data-id="${id}">✏️ 編輯名稱、目的地、日期</button>
+        <button class="menu-item" data-act="addFromTpl" data-id="${id}">🧩 從範本加入項目</button>
+        <button class="menu-item" data-act="uncheckAll" data-id="${id}">↺ 全部取消勾選（下次再用）</button>
+        <button class="menu-item" data-act="shareList" data-id="${id}">📤 分享／複製成文字</button>
+        <button class="menu-item" data-act="dupList" data-id="${id}">⧉ 複製這份清單</button>
+        <button class="menu-item" data-act="saveAsTpl" data-id="${id}">💾 另存為範本</button>
+        <button class="menu-item danger" data-act="delList" data-id="${id}">🗑 刪除清單</button>
+      </div>`);
+  },
+  editListInfo(el) {
+    const l = listById(el.dataset.id);
+    openSheet(`<h3 class="sheet-title">編輯清單資訊</h3>
+      <label class="field"><span>清單名稱</span><input id="elName" value="${esc(l.name)}"></label>
+      <label class="field"><span>目的地</span><input id="elCountry" list="allCountries" value="${esc(countryText(l.country))}" placeholder="選填"></label>
+      <div class="field-row">
+        <label class="field"><span>出發日</span><input type="date" id="elStart" value="${esc(l.startDate)}"></label>
+        <label class="field"><span>回程日</span><input type="date" id="elEnd" value="${esc(l.endDate)}"></label>
+      </div>
+      <label class="field"><span>備註</span><textarea id="elNotes" rows="3" placeholder="例：行李限重 23kg、記得帶伴手禮">${esc(l.notes)}</textarea></label>
+      <div class="sheet-actions"><button class="btn ghost" data-act="closeSheet">取消</button><button class="btn primary" data-act="saveListInfo" data-id="${esc(l.id)}">儲存</button></div>`);
+  },
+  saveListInfo(el) {
+    const l = listById(el.dataset.id);
+    const start = $('#elStart').value, end = $('#elEnd').value;
+    if (start && end && end < start) { toast('回程日不能早於出發日'); return; }
+    Object.assign(l, { name: $('#elName').value.trim() || l.name, country: resolveCountry($('#elCountry').value), startDate: start, endDate: end, notes: $('#elNotes').value.trim() });
+    touch(l); closeSheet(true); rerender();
+  },
+  addFromTpl(el) {
+    const l = listById(el.dataset.id);
+    openSheet(`<h3 class="sheet-title">從範本加入項目</h3>
+      <p class="sheet-msg">已經有的項目不會重複加入。</p>
+      <div class="tpl-grid">${S.data.templates.map(t => `<button type="button" class="tpl-chip" data-act="toggleOn" data-tpl="${esc(t.id)}">${esc(t.icon)} ${esc(t.name)}</button>`).join('')}</div>
+      <div class="sheet-actions"><button class="btn ghost" data-act="closeSheet">取消</button><button class="btn primary" data-act="applyTpl" data-id="${esc(l.id)}">加入</button></div>`);
+  },
+  applyTpl(el) {
+    const l = listById(el.dataset.id);
+    const ids = $$('.sheet .tpl-chip.on').map(b => b.dataset.tpl);
+    if (!ids.length) { toast('請至少選一個範本'); return; }
+    const n = mergeCategories(l.categories, buildCategories(ids, daysBetween(l.startDate, l.endDate)));
+    touch(l); closeSheet(true); rerender();
+    toast(n ? `已加入 ${n} 個項目` : '這些項目都已經在清單裡了');
+  },
+  async uncheckAll(el) {
+    const l = listById(el.dataset.id);
+    closeSheet(true);
+    if (!(await confirmDialog('把所有項目都改回「未完成」？', { ok: '全部取消勾選' }))) return;
+    l.categories.forEach(c => c.items.forEach(i => { i.checked = false; }));
+    touch(l); rerender();
+  },
+  async shareList(el) {
+    const l = listById(el.dataset.id);
+    closeSheet(true);
+    const c = l.country ? countryInfo(l.country) : null;
+    const lines = [`🧳 ${l.name}`];
+    if (c || l.startDate) lines.push([c && `${c.flag} ${c.name}`, l.startDate && `${fmtDate(l.startDate)}${l.endDate ? ' – ' + fmtDate(l.endDate) : ''}`].filter(Boolean).join('  '));
+    for (const cat of l.categories) {
+      lines.push('', `【${cat.name}】`);
+      cat.items.forEach(i => lines.push(`${i.checked ? '☑' : '☐'} ${i.text}${i.qty > 1 ? ' ×' + i.qty : ''}`));
+    }
+    await shareText(l.name, lines.join('\n'));
+  },
+  dupList(el) {
+    const l = listById(el.dataset.id);
+    const n = normList({ ...clone(l), id: uid(), name: l.name + '（複製）', createdAt: Date.now(), updatedAt: Date.now() });
+    n.categories.forEach(c => { c.id = uid(); c.items.forEach(i => { i.id = uid(); i.checked = false; }); });
+    S.data.lists.push(n);
+    save(); closeSheet(true);
+    toast('已複製清單');
+    go('#/list/' + n.id);
+  },
+  async saveAsTpl(el) {
+    const l = listById(el.dataset.id);
+    closeSheet(true);
+    const name = await promptDialog('另存為範本', l.name.replace(/（複製）$/, ''), '範本名稱');
+    if (!name) return;
+    const t = normTpl({ id: uid(), name, icon: '⭐', categories: l.categories.map(c => ({ name: c.name, items: c.items.map(i => ({ text: i.text, qty: i.qty })) })) });
+    S.data.templates.push(t);
+    save();
+    toast(`已存成範本「${name}」`);
+  },
+  async delList(el) {
+    const l = listById(el.dataset.id);
+    closeSheet(true);
+    if (!(await confirmDialog(`確定刪除「${esc(l.name)}」？無法復原。`, { title: '刪除清單', ok: '刪除', danger: true }))) return;
+    S.data.lists = S.data.lists.filter(x => x.id !== l.id);
+    save();
+    if (prevKey() === '#/lists') navBack(); else navReplace('#/lists');
+  },
+
+  /* 範本 */
+  async newTpl() {
+    const name = await promptDialog('新增範本', '', '例：日本自由行、潛水旅行');
+    if (!name) return;
+    const t = { id: uid(), name, icon: '🧳', categories: [{ id: uid(), name, items: [] }] };
+    S.data.templates.push(t);
+    save();
+    go('#/template/' + t.id);
+  },
+  async restoreTpl() {
+    const missing = defaultTemplates().filter(d => !tplById(d.id));
+    if (!missing.length) { toast('預設範本都還在喔'); return; }
+    S.data.templates.push(...missing);
+    save(); rerender();
+    toast(`已補回 ${missing.length} 個預設範本`);
+  },
+  async delTpl(el) {
+    const t = tplById(el.dataset.id);
+    if (!(await confirmDialog(`刪除範本「${esc(t.name)}」？已建立的清單不受影響。`, { ok: '刪除', danger: true }))) return;
+    S.data.templates = S.data.templates.filter(x => x.id !== t.id);
+    save();
+    if (prevKey() === '#/templates') navBack(); else navReplace('#/templates');
+  },
+
+  /* 設定 */
+  async install() {
+    if (!S.installEvt) return;
+    S.installEvt.prompt();
+    await S.installEvt.userChoice.catch(() => {});
+    S.installEvt = null;
+    rerender();
+  },
+  saveGKey() {
+    const v = $('#gkey').value.trim();
+    const changed = v !== S.data.settings.googleKey;
+    S.data.settings.googleKey = v;
+    save(); rerender();
+    if (changed && window.google && window.google.maps) toast('已儲存。更換金鑰後請重新整理頁面才會生效', 4000);
+    else toast(v ? '已儲存金鑰，到地點頁按「從 Google 帶入」試試看' : '已清除金鑰');
+  },
+  clearGKey() { S.data.settings.googleKey = ''; save(); rerender(); toast('已移除金鑰'); },
+  async exportData() {
+    toast('正在準備備份檔…');
+    const photos = {};
+    for (const id of new Set(S.data.places.flatMap(p => p.photos))) {
+      const b = await DB.getPhoto(id);
+      if (b) photos[id] = await blobToDataURL(b);
+    }
+    const data = clone(S.data);
+    data.settings = { ...data.settings, googleKey: '' };
+    const payload = { app: 'travel-notebook', version: 1, exportedAt: new Date().toISOString(), data, photos };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `旅遊筆記本備份-${localDate().replace(/-/g, '')}.json`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    S.data.settings.lastBackup = Date.now();
+    save(); rerender();
+    toast('備份檔已下載，請妥善保存（金鑰不會包含在備份中）', 4000);
+  },
+  async clearAll() {
+    if (!(await confirmDialog('所有地點、行李清單、照片都會被刪除，<b>無法復原</b>。建議先匯出備份。', { title: '清除所有資料', ok: '全部刪除', danger: true }))) return;
+    await DB.clearAll();
+    photoCache.forEach(u => URL.revokeObjectURL(u));
+    photoCache.clear();
+    S.data = normalizeData(null);
+    await flush();
+    toast('已清除所有資料');
+    go('#/countries');
+  },
+};
+
+/* ---------- 即時輸入 ---------- */
+const LIVE = {
+  countries(el) { S.ui.countryQ = el.value; $('#countryResults').innerHTML = countryResultsHTML(); },
+  places(el) { S.ui.pf.q = el.value; const r = $('#placeResults'); r.innerHTML = placeResultsHTML(); hydratePhotos(r); },
+  countryInput(el) {
+    const code = resolveCountry(el.value);
+    $('#countryFlag').textContent = code ? countryInfo(code).flag : '🌐';
+    $('#regionList').innerHTML = regionOptions(code);
+  },
+};
+
+/* ---------- 變更事件 ---------- */
+const CHG = {
+  pf(el) { S.ui.pf[el.dataset.k] = el.value; rerender(); },
+  cl(el) {
+    const { o, cat, item } = clCtx(el);
+    const f = el.dataset.f;
+    if (f === 'catName' && cat) cat.name = el.value.trim() || cat.name;
+    if (f === 'itemText' && item) { const t = el.value.trim(); if (t) item.text = t; else el.value = item.text; }
+    if (f === 'itemQty' && item) { item.qty = Math.max(1, parseInt(el.value, 10) || 1); el.value = item.qty; }
+    touch(o);
+  },
+  tplField(el) {
+    const t = tplById(el.dataset.id);
+    if (!t) return;
+    const v = el.value.trim();
+    if (v) t[el.dataset.f] = v; else el.value = t[el.dataset.f];
+    save();
+  },
+  async addPhotos(el) {
+    const f = S.form;
+    const files = [...el.files].slice(0, MAX_PHOTOS - f.photos.length);
+    el.value = '';
+    if (!files.length) return;
+    toast(`處理 ${files.length} 張照片中…`);
+    let ok = 0;
+    for (const file of files) {
+      try {
+        const blob = await compressImage(file);
+        const id = 'ph-' + uid();
+        await DB.putPhoto(id, blob);
+        if (S.form !== f) { DB.delPhoto(id).catch(() => {}); return; }
+        f.photos.push(id); f.addedPhotos.push(id); ok++;
+      } catch (e) { console.error(e); toast(e.message || '有照片無法讀取'); }
+    }
+    if (S.form === f) rerender();
+    if (ok) toast(`已加入 ${ok} 張照片`);
+  },
+  async importData(el) {
+    const file = el.files[0];
+    el.value = '';
+    if (!file) return;
+    let payload;
+    try { payload = JSON.parse(await file.text()); } catch { toast('讀取失敗：檔案不是正確的 JSON'); return; }
+    const d = payload && payload.data;
+    if (!payload || payload.app !== 'travel-notebook' || !d || !Array.isArray(d.places)) { toast('這不是旅遊筆記本的備份檔'); return; }
+    const mode = await choiceDialog('匯入備份', `備份檔內有 ${d.places.length} 個地點、${(d.lists || []).length} 份行李清單。要怎麼匯入？`, [
+      { v: 'merge', label: '🔀 合併：保留目前資料，加入備份內容', cls: 'primary' },
+      { v: 'replace', label: '♻️ 取代：刪除目前資料，完全還原成備份', cls: 'danger' },
+    ]);
+    if (!mode) return;
+    const incoming = normalizeData(d);
+    const photos = payload.photos && typeof payload.photos === 'object' ? payload.photos : {};
+    if (mode === 'replace') {
+      for (const p of S.data.places) for (const ph of p.photos) await DB.delPhoto(ph).catch(() => {});
+      incoming.settings.googleKey = S.data.settings.googleKey;
+      S.data = incoming;
+    } else {
+      const mergeArr = (cur, inc) => {
+        for (const x of inc) {
+          const i = cur.findIndex(y => y.id === x.id);
+          if (i < 0) cur.push(x);
+          else if ((x.updatedAt || 0) > (cur[i].updatedAt || 0)) cur[i] = x;
+        }
+      };
+      mergeArr(S.data.places, incoming.places);
+      mergeArr(S.data.lists, incoming.lists);
+      for (const t of incoming.templates) if (!tplById(t.id)) S.data.templates.push(t);
+    }
+    for (const [id, u] of Object.entries(photos)) {
+      if (typeof u !== 'string' || !u.startsWith('data:image/')) continue;
+      try { await DB.putPhoto(id, await dataURLToBlob(u)); photoCache.delete(id); } catch (e) { console.error(e); }
+    }
+    await flush();
+    toast('匯入完成 ✓');
+    go('#/countries');
+  },
+};
+
+/* ---------- 送出表單 ---------- */
+const SUBMIT = {
+  promptOk() { resolveDialog($('#promptInput').value); },
+  clAddItem(form) {
+    const input = form.elements.text;
+    const raw = input.value.trim();
+    if (!raw) return;
+    const { kind, o, cat } = clCtx(form);
+    if (!cat) return;
+    const { text, qty } = parseItemText(raw);
+    const item = { id: uid(), text, qty };
+    if (kind === 'tpl') item.perDay = false; else item.checked = false;
+    cat.items.push(item);
+    touch(o);
+    S.ui.focus = `[data-cat="${cat.id}"] .cl-add input`;
+    rerender();
+  },
+  savePlace() {
+    const f = S.form;
+    const name = (f.name || '').trim();
+    if (!name) { toast('請輸入名稱'); $('#fName').focus(); return; }
+    const country = resolveCountry(f.countryText);
+    if (!country) { toast('請選擇國家／地區'); $('#fCountry').focus(); return; }
+    const visited = f.status === 'visited';
+    const p = normPlace({
+      id: f.id, name, status: f.status, category: f.category, country,
+      region: (f.region || '').trim(), address: (f.address || '').trim(), mapsUrl: f.mapsUrl,
+      rating: visited ? f.rating : 0, recommend: visited && f.recommend, visitDate: visited ? f.visitDate : '',
+      notes: (f.notes || '').trim(), price: f.price,
+      tags: (f.tagsText || '').split(/[,，、;；#\s]+/).map(s => s.trim()).filter(Boolean),
+      extRatings: f.extRatings.filter(r => (r.rating != null && r.rating !== '') || r.url),
+      photos: f.photos,
+      lodging: f.category === 'lodging' ? f.lodging : null,
+      google: f.google, createdAt: f.createdAt || Date.now(), updatedAt: Date.now(),
+    });
+    for (const ph of f.origPhotos) if (!p.photos.includes(ph)) DB.delPhoto(ph).catch(() => {});
+    const i = S.data.places.findIndex(x => x.id === p.id);
+    if (i >= 0) S.data.places[i] = p; else S.data.places.push(p);
+    S.form = null;
+    save();
+    toast(f.isNew ? '已新增地點 ✓' : '已儲存 ✓');
+    if (!f.isNew && prevKey() === '#/place/' + p.id) navBack();
+    else navReplace('#/place/' + p.id);
+  },
+};
+
+/* ============================================================
+ * 事件委派
+ * ============================================================ */
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const fn = ACT[el.dataset.act];
+  if (!fn) return;
+  e.preventDefault();
+  try { await fn(el, e); } catch (err) { console.error(err); toast('發生錯誤：' + err.message); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (S.lb) closeLightbox(); else if (S.sheet) closeSheet(false); return; }
+  if (S.lb && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    S.lb.i = (S.lb.i + (e.key === 'ArrowRight' ? 1 : -1) + S.lb.ids.length) % S.lb.ids.length; showLb(); return;
+  }
+  const el = e.target;
+  if ((e.key === 'Enter' || e.key === ' ') && el.matches && el.matches('li[data-act="clToggle"]')) { e.preventDefault(); ACT.clToggle(el); }
+});
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.dataset.bind && S.form) setPath(S.form, el.dataset.bind, readVal(el));
+  if (el.dataset.live && LIVE[el.dataset.live]) LIVE[el.dataset.live](el);
+});
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset.bind && S.form) {
+    setPath(S.form, el.dataset.bind, readVal(el));
+    const m = el.dataset.bind.match(/^extRatings\.(\d+)\.platform$/);
+    if (m) { const r = S.form.extRatings[Number(m[1])]; r.max = (PLATFORM_MAP[r.platform] || PLATFORM_MAP.other).max; }
+    if (el.hasAttribute('data-rerender')) rerender();
+  }
+  if (el.dataset.chg && CHG[el.dataset.chg]) {
+    Promise.resolve(CHG[el.dataset.chg](el, e)).catch(err => { console.error(err); toast('發生錯誤：' + err.message); });
+  }
+});
+document.addEventListener('submit', e => {
+  const f = e.target;
+  if (!f.dataset.submit) return;
+  e.preventDefault();
+  try { SUBMIT[f.dataset.submit](f); } catch (err) { console.error(err); toast('發生錯誤：' + err.message); }
+});
+
+/* ============================================================
+ * 啟動
+ * ============================================================ */
+async function init() {
+  await DB.open();
+  let raw;
+  try { raw = await DB.get('data'); } catch (e) { console.error(e); }
+  S.data = normalizeData(raw);
+  if (!raw) await flush();
+
+  const dl = document.createElement('datalist');
+  dl.id = 'allCountries';
+  dl.innerHTML = COUNTRIES.map(c => `<option value="${esc(c.name)}">${esc(c.en)}</option>`).join('');
+  document.body.append(dl);
+
+  if (!location.hash) history.replaceState(null, '', '#/countries');
+  window.addEventListener('hashchange', render);
+  render();
+
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  window.addEventListener('pagehide', flush);
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; if (location.hash === '#/settings') rerender(); });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW 註冊失敗', err));
+  }
+}
+init();

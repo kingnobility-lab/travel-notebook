@@ -1,0 +1,22 @@
+{
+  "name": "旅遊筆記本",
+  "short_name": "旅遊筆記本",
+  "description": "記錄去過推薦的地點、想去的口袋名單，依國家區域整理，並管理出遊行李清單。",
+  "lang": "zh-Hant-TW",
+  "start_url": "./#/countries",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F4F2ED",
+  "theme_color": "#0E7469",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "新增地點", "url": "./#/place/new" },
+    { "name": "行李清單", "url": "./#/lists" }
+  ]
+}
