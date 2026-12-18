@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>旅遊筆記本</title>
+  <script>
+    // 網址後面多了字（例如從聊天訊息點開時黏到標點符號）→ 自動導回 APP 首頁
+    location.replace('/travel-notebook/' + (location.hash || '#/countries'));
+  </script>
+</head>
+<body style="font-family:-apple-system,'Segoe UI','PingFang TC','Microsoft JhengHei',sans-serif;text-align:center;padding:48px 20px;color:#1C272C">
+  <p>正在打開旅遊筆記本…</p>
+  <p><a href="/travel-notebook/" style="color:#0E7469">如果沒有自動跳轉，請點這裡</a></p>
+</body>
+</html>
