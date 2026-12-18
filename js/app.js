@@ -661,6 +661,7 @@ function initForm(id, q) {
       countryText: countryText(p.country), tagsText: p.tags.join('、'),
       lodging: p.lodging || { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
       origPhotos: [...p.photos], addedPhotos: [],
+      gQuery: [p.name, p.region].filter(Boolean).join(' '), gResults: null, gBusy: false,
     };
   } else {
     const country = q.country != null ? (q.country === '_' ? '' : q.country) : '';
@@ -672,9 +673,32 @@ function initForm(id, q) {
       extRatings: [], photos: [], google: null,
       lodging: { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
       origPhotos: [], addedPhotos: [],
+      gQuery: '', gResults: null, gBusy: false,
     };
   }
   return true;
+}
+function googleBoxHTML(f) {
+  if (!S.data.settings.googleKey) {
+    return f.isNew ? '<p class="hint g-hint">💡 到「<a href="#/settings">設定</a>」填入 Google API 金鑰後，就能在這裡直接搜尋地點，自動帶入名稱、地址、國家城市、類別與 Google 評論。</p>' : '';
+  }
+  const g = f.google;
+  const rs = f.gResults;
+  return `<section class="card pad g-search">
+    <h3 class="card-title">🔍 ${f.isNew ? '用 Google 搜尋，自動帶入資料' : '從 Google 重新帶入資料'}</h3>
+    <form class="g-search-row" data-submit="gSearch">
+      <input type="search" id="gQuery" data-bind="gQuery" value="${esc(f.gQuery)}" placeholder="例：一蘭拉麵 新宿、清水寺" enterkeyhint="search" autocomplete="off" aria-label="搜尋 Google 地點">
+      <button class="btn primary" type="submit" ${f.gBusy ? 'disabled' : ''}>${f.gBusy ? '查詢中…' : '搜尋'}</button>
+    </form>
+    ${rs ? (rs.length ? `<div class="g-results">${rs.map(r => `
+      <button type="button" class="g-result" data-act="gPick" data-id="${esc(r.id)}" ${f.gBusy ? 'disabled' : ''}>
+        <b>${esc(r.name)}</b><small>${esc(r.address)}</small>
+        <span class="g-result-meta">${r.rating ? `<span class="g-star">★ ${esc(r.rating)}</span><span>${fmtNum(r.count)} 則評論</span>` : '<span>尚無評分</span>'}${r.exists ? '<span class="badge visited">已在你的清單中</span>' : ''}</span>
+      </button>`).join('')}</div>` : '<p class="muted small g-tip">找不到符合的地點，換個關鍵字試試（可以加上城市名稱）。</p>')
+      : g ? '' : '<p class="muted small g-tip">輸入名稱搜尋，點選結果後會自動填好名稱、地址、國家、城市、類別，以及 Google 評分與評論。</p>'}
+    ${g && !rs ? `<div class="g-linked"><span>✓ 已連結 Google：<b>${esc(g.name)}</b>${g.rating ? ` ★ ${esc(g.rating)}（${fmtNum(g.count)} 則）` : ''}</span>
+      <button type="button" class="btn sm ghost" data-act="gUnlink">取消連結</button></div>` : ''}
+  </section>`;
 }
 function discardForm() {
   const f = S.form;
@@ -704,6 +728,7 @@ function viewPlaceForm(id, q) {
   return {
     title: f.isNew ? '新增地點' : '編輯地點', back, hideNav: true, tab: 'places',
     body: `
+    ${googleBoxHTML(f)}
     <form class="form" data-submit="savePlace" novalidate autocomplete="off">
       <div class="seg big">
         <button type="button" class="seg-btn ${visited ? 'on visited' : ''}" data-act="formSet" data-k="status" data-v="visited">✓ 已去過・推薦</button>
@@ -1267,13 +1292,29 @@ async function gSearch(query) {
   }), 15000);
   return places || [];
 }
-async function gDetails(id) {
+const PRICE_MAP = { INEXPENSIVE: 1, MODERATE: 2, EXPENSIVE: 3, VERY_EXPENSIVE: 4 };
+async function gFetchPlace(id) {
+  await withTimeout(loadGoogleMaps(S.data.settings.googleKey), 15000);
   const { Place } = await google.maps.importLibrary('places');
   const place = new Place({ id, requestedLanguage: 'zh-TW' });
   await withTimeout(place.fetchFields({
     fields: ['id', 'displayName', 'formattedAddress', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI',
-      'internationalPhoneNumber', 'location', 'regularOpeningHours', 'reviews'],
+      'internationalPhoneNumber', 'location', 'regularOpeningHours', 'reviews',
+      'addressComponents', 'types', 'primaryType', 'priceLevel'],
   }), 15000);
+  const comp = t => (place.addressComponents || []).find(c => (c.types || []).includes(t));
+  const text = t => { const c = comp(t); return c ? c.longText || c.shortText || '' : ''; };
+  const cc = comp('country');
+  const country = cc ? (COUNTRY_MAP[cc.shortText] ? cc.shortText : 'X:' + (cc.longText || cc.shortText)) : '';
+  const meta = {
+    country,
+    comps: { locality: text('locality') || text('postal_town'), admin2: text('administrative_area_level_2'), admin1: text('administrative_area_level_1') },
+    types: [place.primaryType, ...(place.types || [])].filter(Boolean),
+    price: PRICE_MAP[String(place.priceLevel || '').toUpperCase()] || 0,
+  };
+  return { google: googleSnapshot(place), meta };
+}
+function googleSnapshot(place) {
   return {
     placeId: place.id,
     name: place.displayName || '',
@@ -1295,6 +1336,53 @@ async function gDetails(id) {
     })),
     fetchedAt: Date.now(),
   };
+}
+/* 從 Google 地點類型猜 APP 的類別 */
+const TYPE_RULES = [
+  ['lodging', /lodging|hotel|motel|hostel|resort_hotel|bed_and_breakfast|guest_house|inn$|campground|camping_cabin|cottage|farmstay|private_guest_room/],
+  ['cafe', /cafe|coffee|bakery|dessert|ice_cream|tea_house|confectionery|donut|juice|chocolate|candy|cake/],
+  ['nightlife', /^bar$|night_club|(^|_)pub$|wine_bar|cocktail|karaoke|lounge|beer|brewery|izakaya/],
+  ['food', /restaurant|food|meal_|diner|steak|ramen|sushi|barbecue|buffet|deli|bistro|brunch|bar_and_grill/],
+  ['activity', /amusement|theme_park|water_park|aquarium|zoo|(^|_)spa$|ski_resort|bowling|golf|tour_agency|tour_operator|event_venue|stadium|arena|casino|movie_theater|cinema|performing_arts|concert|adventure|wildlife|marina|sports|onsen|hot_spring/],
+  ['nature', /(^|_)park$|national_park|beach|hiking|garden|natural_feature|mountain|lake|river|waterfall|island|woods|scenic|botanical|nature/],
+  ['shopping', /store|shop|mall|market|outlet|supermarket|department/],
+  ['attraction', /tourist_attraction|museum|gallery|temple|shrine|church|mosque|synagogue|place_of_worship|historical|monument|landmark|castle|palace|cultural|observation_deck|plaza|visitor_center|memorial|sculpture|fountain|bridge|tower|point_of_interest/],
+];
+function guessCategory(types) {
+  for (const t of types || []) for (const [cat, re] of TYPE_RULES) if (re.test(t)) return cat;
+  return '';
+}
+/* 從 Google 地址挑出最接近 APP 區域建議的名稱，例如「東京都」→「東京」 */
+function pickRegion(code, comps) {
+  const norm = s => String(s || '').replace(/臺/g, '台').replace(/県/g, '縣').trim();
+  const strip = s => s.replace(/(特別自治市|特別市|廣域市|都|府|縣|道|市|區|区|省|州|郡)$/, '');
+  const cands = [comps.locality, comps.admin2, comps.admin1].map(norm).filter(Boolean);
+  const sugg = new Set();
+  if (REGION_SUGGEST[code]) REGION_SUGGEST[code].split(',').forEach(s => sugg.add(s));
+  S.data.places.filter(p => p.country === code && p.region).forEach(p => sugg.add(p.region));
+  const alts = s => [s, s.replace(/（.*?）/g, '').trim(), ...((s.match(/（(.*?)）/) || [, ''])[1].split('・'))].filter(Boolean);
+  for (const c of cands) for (const s of sugg) if (alts(s).includes(c)) return s;   // 完全相同優先
+  for (const c of cands) {
+    for (const s of sugg) {
+      for (const a of alts(s)) {
+        if (a.length >= 2 && (strip(c) === a || c.startsWith(a) || (strip(a).length >= 2 && strip(c) === strip(a)))) return s;
+      }
+    }
+  }
+  if (code === 'TW' && comps.admin1) return norm(comps.admin1);
+  return cands[0] || '';
+}
+function applyGoogleToForm(f, g, meta) {
+  if (g.name) f.name = g.name;
+  if (g.address) f.address = g.address;
+  if (g.uri) f.mapsUrl = g.uri;
+  f.google = g;
+  if (meta.country) f.countryText = countryText(meta.country);
+  const region = pickRegion(meta.country, meta.comps);
+  if (region) f.region = region;
+  const cat = guessCategory(meta.types);
+  if (cat) f.category = cat;
+  if (meta.price && !f.price) f.price = meta.price;
 }
 function googleErrMsg(e) {
   const m = String((e && e.message) || e);
@@ -1460,7 +1548,7 @@ const ACT = {
           if (!placeId) return;
         }
       }
-      const g = await gDetails(placeId);
+      const { google: g } = await gFetchPlace(placeId);
       p.google = g;
       if (!p.address && g.address) p.address = g.address;
       touch(p);
@@ -1513,6 +1601,25 @@ const ACT = {
     rerender();
   },
   formDelExt(el) { S.form.extRatings.splice(Number(el.dataset.i), 1); rerender(); },
+  async gPick(el) {
+    const f = S.form;
+    if (!f || f.gBusy) return;
+    f.gBusy = true;
+    rerender();
+    try {
+      const { google: g, meta } = await gFetchPlace(el.dataset.id);
+      if (S.form !== f) return;
+      applyGoogleToForm(f, g, meta);
+      f.gResults = null;
+      toast('已帶入 Google 資料，確認後按「儲存」', 3500);
+    } catch (err) {
+      console.error(err);
+      toast(googleErrMsg(err), 6000);
+    } finally {
+      if (S.form === f) { f.gBusy = false; rerender(); }
+    }
+  },
+  gUnlink() { S.form.google = null; rerender(); },
   formDelPhoto(el) {
     const f = S.form;
     const id = el.dataset.id;
@@ -1861,6 +1968,29 @@ const CHG = {
 /* ---------- 送出表單 ---------- */
 const SUBMIT = {
   promptOk() { resolveDialog($('#promptInput').value); },
+  async gSearch() {
+    const f = S.form;
+    if (!f || f.gBusy) return;
+    const q = (f.gQuery || '').trim();
+    if (!q) { toast('請輸入要搜尋的地點名稱'); $('#gQuery').focus(); return; }
+    if (document.activeElement) document.activeElement.blur();
+    f.gBusy = true;
+    rerender();
+    try {
+      const rs = await gSearch(q);
+      if (S.form !== f) return;
+      f.gResults = rs.map(r => ({
+        id: r.id, name: r.displayName || '', address: r.formattedAddress || '',
+        rating: r.rating || null, count: r.userRatingCount || 0,
+        exists: S.data.places.some(p => p.id !== f.id && p.google && p.google.placeId === r.id),
+      }));
+    } catch (err) {
+      console.error(err);
+      toast(googleErrMsg(err), 6000);
+    } finally {
+      if (S.form === f) { f.gBusy = false; rerender(); }
+    }
+  },
   clAddItem(form) {
     const input = form.elements.text;
     const raw = input.value.trim();
@@ -1944,7 +2074,7 @@ document.addEventListener('submit', e => {
   const f = e.target;
   if (!f.dataset.submit) return;
   e.preventDefault();
-  try { SUBMIT[f.dataset.submit](f); } catch (err) { console.error(err); toast('發生錯誤：' + err.message); }
+  Promise.resolve().then(() => SUBMIT[f.dataset.submit](f)).catch(err => { console.error(err); toast('發生錯誤：' + err.message); });
 });
 
 /* ============================================================

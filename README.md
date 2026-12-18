@@ -26,8 +26,9 @@
 - **查評論・找資訊**：一鍵開啟 Google 地圖、Google 評論、Tripadvisor、網誌心得、YouTube；
   住宿另有 Booking.com、Agoda、Airbnb、Trip.com；日本餐廳有食べログ；韓國有 Naver 地圖；景點有 Klook、KKday
 - **各平台評分**：手動記錄 Google／Booking（10 分制）／Agoda／Tripadvisor 等分數與評論數，方便比較
-- **（選用）自動帶入 Google 評分與評論**：在「設定」填入自己的 Google Maps API 金鑰後，
-  可直接在 APP 內看到 Google 星等、評論數、營業時間、電話、官網與最新評論
+- **（選用）用 Google 搜尋新增地點**：在「設定」填入自己的 Google Maps API 金鑰後，
+  新增地點頁最上方可以直接搜尋 Google，點選結果就自動填好名稱、地址、國家、城市、類別、Google 地圖連結，
+  並帶入 Google 星等、評論數、營業時間、電話、官網與最新評論（已存過的地點會標示「已在你的清單中」）
 
 ### 🧳 行李清單
 - 12 種範本可複選組合：證件與金錢、衣物、盥洗保養、電子產品、藥品保健、出發前待辦、隨身登機包、海島度假、寒冷／滑雪、商務出差、登山露營、親子出遊
