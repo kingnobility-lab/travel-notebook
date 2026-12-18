@@ -508,6 +508,12 @@ input[type=date] { min-width: 0; }
 .g-result small { color: var(--muted); font-size: 12.5px; }
 .g-result-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 3px; font-size: 12.5px; color: var(--muted); }
 .g-star { color: var(--star); font-weight: 700; }
+.g-sugg { flex-direction: row; align-items: flex-start; gap: 10px; padding: 9px 12px; }
+.g-pin { flex: none; font-size: 15px; line-height: 1.5; }
+.g-sugg-text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.g-sugg-text .badge { margin-top: 3px; }
+.g-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.g-attr { flex: none; font-family: Roboto, Arial, sans-serif; font-size: 11.5px; color: var(--muted); letter-spacing: .1px; }
 .g-linked {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
   margin-top: 10px; padding: 8px 8px 8px 12px; border-radius: 12px;

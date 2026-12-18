@@ -653,6 +653,7 @@ function viewPlace(id) {
 
 /* ---------- 新增／編輯地點 ---------- */
 function initForm(id, q) {
+  gResetSuggest(true);
   if (id) {
     const p = placeById(id);
     if (!p) return false;
@@ -661,7 +662,7 @@ function initForm(id, q) {
       countryText: countryText(p.country), tagsText: p.tags.join('、'),
       lodging: p.lodging || { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
       origPhotos: [...p.photos], addedPhotos: [],
-      gQuery: [p.name, p.region].filter(Boolean).join(' '), gResults: null, gBusy: false,
+      gQuery: [p.name, p.region].filter(Boolean).join(' '), gResults: null, gSuggest: null, gBusy: false,
     };
   } else {
     const country = q.country != null ? (q.country === '_' ? '' : q.country) : '';
@@ -673,7 +674,7 @@ function initForm(id, q) {
       extRatings: [], photos: [], google: null,
       lodging: { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
       origPhotos: [], addedPhotos: [],
-      gQuery: '', gResults: null, gBusy: false,
+      gQuery: '', gResults: null, gSuggest: null, gBusy: false,
     };
   }
   return true;
@@ -682,23 +683,48 @@ function googleBoxHTML(f) {
   if (!S.data.settings.googleKey) {
     return f.isNew ? '<p class="hint g-hint">💡 到「<a href="#/settings">設定</a>」填入 Google API 金鑰後，就能在這裡直接搜尋地點，自動帶入名稱、地址、國家城市、類別與 Google 評論。</p>' : '';
   }
-  const g = f.google;
-  const rs = f.gResults;
   return `<section class="card pad g-search">
     <h3 class="card-title">🔍 ${f.isNew ? '用 Google 搜尋，自動帶入資料' : '從 Google 重新帶入資料'}</h3>
     <form class="g-search-row" data-submit="gSearch">
-      <input type="search" id="gQuery" data-bind="gQuery" value="${esc(f.gQuery)}" placeholder="例：一蘭拉麵 新宿、清水寺" enterkeyhint="search" autocomplete="off" aria-label="搜尋 Google 地點">
+      <input type="search" id="gQuery" data-bind="gQuery" data-live="gSuggest" value="${esc(f.gQuery)}" placeholder="例：一蘭拉麵 新宿、清水寺" enterkeyhint="search" autocomplete="off" aria-label="搜尋 Google 地點">
       <button class="btn primary" type="submit" ${f.gBusy ? 'disabled' : ''}>${f.gBusy ? '查詢中…' : '搜尋'}</button>
     </form>
-    ${rs ? (rs.length ? `<div class="g-results">${rs.map(r => `
-      <button type="button" class="g-result" data-act="gPick" data-id="${esc(r.id)}" ${f.gBusy ? 'disabled' : ''}>
-        <b>${esc(r.name)}</b><small>${esc(r.address)}</small>
-        <span class="g-result-meta">${r.rating ? `<span class="g-star">★ ${esc(r.rating)}</span><span>${fmtNum(r.count)} 則評論</span>` : '<span>尚無評分</span>'}${r.exists ? '<span class="badge visited">已在你的清單中</span>' : ''}</span>
-      </button>`).join('')}</div>` : '<p class="muted small g-tip">找不到符合的地點，換個關鍵字試試（可以加上城市名稱）。</p>')
-      : g ? '' : '<p class="muted small g-tip">輸入名稱搜尋，點選結果後會自動填好名稱、地址、國家、城市、類別，以及 Google 評分與評論。</p>'}
-    ${g && !rs ? `<div class="g-linked"><span>✓ 已連結 Google：<b>${esc(g.name)}</b>${g.rating ? ` ★ ${esc(g.rating)}（${fmtNum(g.count)} 則）` : ''}</span>
-      <button type="button" class="btn sm ghost" data-act="gUnlink">取消連結</button></div>` : ''}
+    <div id="gList">${gListHTML(f)}</div>
   </section>`;
+}
+/* Google 搜尋框下方：打字建議／搜尋結果／已連結狀態 */
+function gListHTML(f) {
+  const g = f.google;
+  const dis = f.gBusy ? 'disabled' : '';
+  const owned = r => r.exists ? '<span class="badge visited">已在你的清單中</span>' : '';
+  const attr = '<span class="g-attr">Google Maps</span>';
+  if (f.gSuggest && f.gSuggest.length) {
+    return `<div class="g-results">${f.gSuggest.map(r => `
+      <button type="button" class="g-result g-sugg" data-act="gPick" data-src="ac" data-id="${esc(r.id)}" ${dis}>
+        <span class="g-pin" aria-hidden="true">📍</span>
+        <span class="g-sugg-text"><b>${esc(r.main)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}${owned(r)}</span>
+      </button>`).join('')}</div>
+      <p class="muted small g-tip g-foot"><span>沒找到？按「搜尋」看更多結果</span>${attr}</p>`;
+  }
+  const rs = f.gResults;
+  if (rs) {
+    if (!rs.length) return '<p class="muted small g-tip">找不到符合的地點，換個關鍵字試試（可以加上城市名稱）。</p>';
+    return `<div class="g-results">${rs.map(r => `
+      <button type="button" class="g-result" data-act="gPick" data-id="${esc(r.id)}" ${dis}>
+        <b>${esc(r.name)}</b><small>${esc(r.address)}</small>
+        <span class="g-result-meta">${r.rating ? `<span class="g-star">★ ${esc(r.rating)}</span><span>${fmtNum(r.count)} 則評論</span>` : '<span>尚無評分</span>'}${owned(r)}</span>
+      </button>`).join('')}</div>
+      <p class="muted small g-tip g-foot"><span></span>${attr}</p>`;
+  }
+  if (g) {
+    return `<div class="g-linked"><span>✓ 已連結 Google：<b>${esc(g.name)}</b>${g.rating ? ` ★ ${esc(g.rating)}（${fmtNum(g.count)} 則）` : ''}</span>
+      <button type="button" class="btn sm ghost" data-act="gUnlink">取消連結</button></div>`;
+  }
+  return '<p class="muted small g-tip">輸入名稱會即時跳出 Google 建議，點一下就自動填好名稱、地址、國家、城市、類別，以及 Google 評分與評論。</p>';
+}
+function updateGList() {
+  const el = $('#gList');
+  if (el && S.form) el.innerHTML = gListHTML(S.form);
 }
 function discardForm() {
   const f = S.form;
@@ -1292,11 +1318,52 @@ async function gSearch(query) {
   }), 15000);
   return places || [];
 }
+/* 打字即時建議（Autocomplete）。同一次「打字→選取」共用一個 session token，
+   Google 只收最後取得地點資料的費用，打字過程的建議不另外計費。 */
+const gAC = { token: null, tokenAt: 0, preds: new Map(), seq: 0, timer: 0, lastQ: '', errAt: 0 };
+function gResetSuggest(newSession) {
+  clearTimeout(gAC.timer);
+  gAC.seq++;
+  gAC.lastQ = '';
+  gAC.preds = new Map();
+  if (newSession) gAC.token = null;
+}
+async function gAutocomplete(input) {
+  await withTimeout(loadGoogleMaps(S.data.settings.googleKey), 15000);
+  const { AutocompleteSuggestion, AutocompleteSessionToken } = await google.maps.importLibrary('places');
+  if (!gAC.token || Date.now() - gAC.tokenAt > 150000) { gAC.token = new AutocompleteSessionToken(); gAC.tokenAt = Date.now(); }
+  const { suggestions } = await withTimeout(AutocompleteSuggestion.fetchAutocompleteSuggestions({
+    input, sessionToken: gAC.token, language: 'zh-TW',
+  }), 10000);
+  return (suggestions || []).map(s => s.placePrediction).filter(p => p && p.placeId);
+}
+const ftext = t => (t && (t.text || String(t))) || '';
+async function gSuggestFetch(f, q) {
+  const seq = ++gAC.seq;
+  try {
+    const preds = await gAutocomplete(q);
+    if (seq !== gAC.seq || S.form !== f || f.gBusy) return;
+    gAC.lastQ = q;
+    gAC.preds = new Map(preds.map(p => [p.placeId, p]));
+    f.gSuggest = preds.map(p => ({
+      id: p.placeId,
+      main: ftext(p.mainText) || ftext(p.text),
+      sub: ftext(p.secondaryText),
+      exists: S.data.places.some(x => x.id !== f.id && x.google && x.google.placeId === p.placeId),
+    }));
+    updateGList();
+  } catch (err) {
+    if (seq !== gAC.seq) return;
+    console.error(err);
+    if (Date.now() - gAC.errAt > 8000) { gAC.errAt = Date.now(); toast(googleErrMsg(err), 6000); }
+  }
+}
 const PRICE_MAP = { INEXPENSIVE: 1, MODERATE: 2, EXPENSIVE: 3, VERY_EXPENSIVE: 4 };
-async function gFetchPlace(id) {
+async function gFetchPlace(id, pred) {
   await withTimeout(loadGoogleMaps(S.data.settings.googleKey), 15000);
   const { Place } = await google.maps.importLibrary('places');
-  const place = new Place({ id, requestedLanguage: 'zh-TW' });
+  // 從建議清單選的要用 toPlace()，才會帶上 session token
+  const place = pred ? pred.toPlace() : new Place({ id, requestedLanguage: 'zh-TW' });
   await withTimeout(place.fetchFields({
     fields: ['id', 'displayName', 'formattedAddress', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI',
       'internationalPhoneNumber', 'location', 'regularOpeningHours', 'reviews',
@@ -1340,9 +1407,9 @@ function googleSnapshot(place) {
 /* 從 Google 地點類型猜 APP 的類別 */
 const TYPE_RULES = [
   ['lodging', /lodging|hotel|motel|hostel|resort_hotel|bed_and_breakfast|guest_house|inn$|campground|camping_cabin|cottage|farmstay|private_guest_room/],
-  ['cafe', /cafe|coffee|bakery|dessert|ice_cream|tea_house|confectionery|donut|juice|chocolate|candy|cake/],
+  ['cafe', /cafe|coffee|bakery|dessert|ice_cream|tea_house|tea_shop|bubble_tea|confectionery|donut|juice|chocolate|candy|cake|acai|bagel/],
   ['nightlife', /^bar$|night_club|(^|_)pub$|wine_bar|cocktail|karaoke|lounge|beer|brewery|izakaya/],
-  ['food', /restaurant|food|meal_|diner|steak|ramen|sushi|barbecue|buffet|deli|bistro|brunch|bar_and_grill/],
+  ['food', /restaurant|food|meal_|diner|steak|ramen|noodle|sushi|barbecue|buffet|deli|bistro|brunch|breakfast|bar_and_grill|sandwich|pizza|burger|hot_pot|dumpling|snack|eatery|canteen/],
   ['activity', /amusement|theme_park|water_park|aquarium|zoo|(^|_)spa$|ski_resort|bowling|golf|tour_agency|tour_operator|event_venue|stadium|arena|casino|movie_theater|cinema|performing_arts|concert|adventure|wildlife|marina|sports|onsen|hot_spring/],
   ['nature', /(^|_)park$|national_park|beach|hiking|garden|natural_feature|mountain|lake|river|waterfall|island|woods|scenic|botanical|nature/],
   ['shopping', /store|shop|mall|market|outlet|supermarket|department/],
@@ -1604,13 +1671,19 @@ const ACT = {
   async gPick(el) {
     const f = S.form;
     if (!f || f.gBusy) return;
+    const id = el.dataset.id;
+    const pred = el.dataset.src === 'ac' ? gAC.preds.get(id) : null;
+    clearTimeout(gAC.timer);
+    gAC.seq++;                      // 丟掉還在路上的建議
     f.gBusy = true;
     rerender();
     try {
-      const { google: g, meta } = await gFetchPlace(el.dataset.id);
+      const { google: g, meta } = await gFetchPlace(id, pred);
+      gResetSuggest(!!pred);        // 從建議選的：這次 session 結束，下次打字重新開始
       if (S.form !== f) return;
       applyGoogleToForm(f, g, meta);
       f.gResults = null;
+      f.gSuggest = null;
       toast('已帶入 Google 資料，確認後按「儲存」', 3500);
     } catch (err) {
       console.error(err);
@@ -1885,6 +1958,24 @@ const LIVE = {
     $('#countryFlag').textContent = code ? countryInfo(code).flag : '🌐';
     $('#regionList').innerHTML = regionOptions(code);
   },
+  gSuggest(el) {
+    const f = S.form;
+    if (!f || !S.data.settings.googleKey) return;
+    clearTimeout(gAC.timer);
+    const q = el.value.trim();
+    const hadResults = !!f.gResults;
+    f.gResults = null;                      // 重新打字就收起舊的搜尋結果
+    if (q.length < 2) {
+      gResetSuggest(false);
+      f.gSuggest = null;
+      updateGList();
+      return;
+    }
+    if (hadResults) updateGList();
+    if (/[\u3100-\u312F\u31A0-\u31BF\u02C7\u02CA\u02CB\u02D9]/.test(q)) return;   // 注音還在組字，等選完字再查
+    if (q === gAC.lastQ && f.gSuggest) return;
+    gAC.timer = setTimeout(() => gSuggestFetch(f, q), 350);
+  },
 };
 
 /* ---------- 變更事件 ---------- */
@@ -1974,6 +2065,8 @@ const SUBMIT = {
     const q = (f.gQuery || '').trim();
     if (!q) { toast('請輸入要搜尋的地點名稱'); $('#gQuery').focus(); return; }
     if (document.activeElement) document.activeElement.blur();
+    gResetSuggest(false);
+    f.gSuggest = null;
     f.gBusy = true;
     rerender();
     try {

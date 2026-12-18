@@ -27,7 +27,8 @@
   住宿另有 Booking.com、Agoda、Airbnb、Trip.com；日本餐廳有食べログ；韓國有 Naver 地圖；景點有 Klook、KKday
 - **各平台評分**：手動記錄 Google／Booking（10 分制）／Agoda／Tripadvisor 等分數與評論數，方便比較
 - **（選用）用 Google 搜尋新增地點**：在「設定」填入自己的 Google Maps API 金鑰後，
-  新增地點頁最上方可以直接搜尋 Google，點選結果就自動填好名稱、地址、國家、城市、類別、Google 地圖連結，
+  新增地點頁最上方輸入名稱時會即時跳出 Google 建議（也可以按「搜尋」看含星等的完整結果），
+  點選後就自動填好名稱、地址、國家、城市、類別、Google 地圖連結，
   並帶入 Google 星等、評論數、營業時間、電話、官網與最新評論（已存過的地點會標示「已在你的清單中」）
 
 ### 🧳 行李清單
