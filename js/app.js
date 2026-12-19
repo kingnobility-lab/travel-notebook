@@ -443,11 +443,11 @@ function countryRow(r) {
   return `<a class="row country-row" href="#/country/${encodeURIComponent(r.c.code || '_')}">
     <span class="flag-lg">${r.c.flag}</span>
     <span class="row-main"><b>${esc(r.c.name)}</b><small>${esc(rt)}</small></span>
-    <span class="row-pills">${r.visited ? `<span class="pill visited">✓ ${r.visited}</span>` : ''}${r.wish ? `<span class="pill wish">♡ ${r.wish}</span>` : ''}</span>
+    ${rowPills(r.visited, r.wish)}
     ${I.chevR}</a>`;
 }
 
-/* ---------- 單一國家（依區域） ---------- */
+/* ---------- 單一國家（城市清單） ---------- */
 /* 依欄位分組：數量多的在前，沒填的放最後 */
 function groupPlaces(ps, key) {
   const groups = new Map();
@@ -457,22 +457,25 @@ function groupPlaces(ps, key) {
   }
   return [...groups.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length || a[0].localeCompare(b[0], 'zh-Hant'));
 }
-function regionGroupHTML(list) {
-  const cards = ps => `<div class="card list">${ps.map(p => placeCard(p, { hideCountry: true, hideRegion: true })).join('')}</div>`;
-  const ds = groupPlaces(list, 'district');
-  if (ds.length === 1 && !ds[0][0]) return cards(list);
-  return ds.map(([d, ps]) => `<div class="subgroup"><h4 class="subgroup-title">${esc(d || '其他')}<span>${ps.length}</span></h4>${cards(ps)}</div>`).join('');
+const countryHref = code => `#/country/${encodeURIComponent(code || '_')}`;
+const cityHref = (code, region) => `${countryHref(code)}/${encodeURIComponent(region || '_')}`;
+const rowPills = (v, w) => `<span class="row-pills">${v ? `<span class="pill visited">✓ ${v}</span>` : ''}${w ? `<span class="pill wish">♡ ${w}</span>` : ''}</span>`;
+function cityRow(code, region, list) {
+  const ds = groupPlaces(list, 'district').map(([d]) => d).filter(Boolean);
+  const sub = ds.length ? ds.slice(0, 4).join('、') + (ds.length > 4 ? ` 等 ${ds.length} 區` : '') : `${list.length} 個地點`;
+  const v = list.filter(isVisited).length;
+  return `<a class="row country-row" href="${cityHref(code, region)}">
+    <span class="flag-lg" aria-hidden="true">${region ? '🏙️' : '📍'}</span>
+    <span class="row-main"><b>${esc(region || '未填城市')}</b><small>${esc(sub)}</small></span>
+    ${rowPills(v, list.length - v)}
+    ${I.chevR}</a>`;
 }
 function viewCountry(code) {
   if (code === '_') code = '';
-  if (S.ui.cfCode !== code) { S.ui.cf = { status: 'all', cat: 'all' }; S.ui.cfCode = code; }
   const c = countryInfo(code);
   const all = S.data.places.filter(p => p.country === code);
-  const f = S.ui.cf;
   const nV = all.filter(isVisited).length;
-  const cats = CATEGORIES.filter(ct => all.some(p => p.category === ct.id));
-  const ps = all.filter(p => (f.status === 'all' || p.status === f.status) && (f.cat === 'all' || p.category === f.cat));
-  const regions = groupPlaces(sortPlaces(ps, 'rating'), 'region');
+  const cities = groupPlaces(all, 'region');
   const lists = code ? S.data.lists.filter(l => l.country === code) : [];
   const continent = CONTINENTS.find(x => x.id === c.continent);
   const newHref = `#/place/new?country=${encodeURIComponent(code)}`;
@@ -483,23 +486,54 @@ function viewCountry(code) {
       <section class="country-hero">
         <span class="flag-xl">${c.flag}</span>
         <div><h2>${esc(c.name)}</h2><p>${[c.en, continent && continent.name].filter(Boolean).map(esc).join(' · ')}</p></div>
-        <div class="country-hero-stats"><span><b>${nV}</b>去過</span><span><b>${all.length - nV}</b>想去</span><span><b>${new Set(all.map(p => p.region).filter(Boolean)).size}</b>城市</span></div>
+        <div class="country-hero-stats"><span><b>${nV}</b>去過</span><span><b>${all.length - nV}</b>想去</span><span><b>${cities.filter(([r]) => r).length}</b>城市</span></div>
       </section>
-      <div class="seg">${segBtn('cf.status', 'all', f.status, '全部', all.length)}${segBtn('cf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('cf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
-      ${cats.length > 1 ? `<div class="chips">
-        <button class="chip ${f.cat === 'all' ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="all">全部類別</button>
-        ${cats.map(ct => `<button class="chip ${f.cat === ct.id ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="${ct.id}">${ct.icon} ${ct.name}</button>`).join('')}
-      </div>` : ''}
-      ${regions.length ? regions.map(([r, list]) => `
-        <section class="group">
-          <h3 class="group-title">📍 ${esc(r || '未填城市')}<span class="count">${list.length}</span></h3>
-          ${regionGroupHTML(list)}
-        </section>`).join('') : `<div class="empty small">沒有符合條件的地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`}
+      ${cities.length ? `<section class="group">
+        <h3 class="group-title">🏙️ 城市<span class="count">${cities.length}</span></h3>
+        <div class="card list">${cities.map(([r, list]) => cityRow(code, r, list)).join('')}</div>
+        <button class="btn ghost block" data-act="gotoPlaces" data-country="${esc(code || '_')}">查看${esc(c.name)}全部 ${all.length} 個地點</button>
+      </section>` : `<div class="empty small">還沒有地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`}
       ${code ? `<section class="group">
         <h3 class="group-title">🧳 ${esc(c.name)}的行李清單</h3>
         ${lists.length ? `<div class="card list">${lists.map(listRow).join('')}</div>` : ''}
         <button class="btn ghost block" data-act="newList" data-country="${esc(code)}">${I.plus} 建立${esc(c.name)}行李清單</button>
       </section>` : ''}`,
+    fab: fabHTML(newHref),
+  };
+}
+
+/* ---------- 單一城市（依區） ---------- */
+function viewCity(code, region) {
+  if (code === '_') code = '';
+  if (region === '_') region = '';
+  const key = cityHref(code, region);
+  if (S.ui.cfCode !== key) { S.ui.cf = { status: 'all', cat: 'all' }; S.ui.cfCode = key; }
+  const c = countryInfo(code);
+  const all = S.data.places.filter(p => p.country === code && p.region === region);
+  const f = S.ui.cf;
+  const nV = all.filter(isVisited).length;
+  const cats = CATEGORIES.filter(ct => all.some(p => p.category === ct.id));
+  const ps = all.filter(p => (f.status === 'all' || p.status === f.status) && (f.cat === 'all' || p.category === f.cat));
+  const districts = groupPlaces(sortPlaces(ps, 'rating'), 'district');
+  const cards = list => `<div class="card list">${list.map(p => placeCard(p, { hideCountry: true, hideRegion: true })).join('')}</div>`;
+  const newHref = `#/place/new?country=${encodeURIComponent(code)}&region=${encodeURIComponent(region)}`;
+  const name = region || '未填城市';
+
+  return {
+    title: esc(name), back: countryHref(code), tab: 'countries',
+    body: `
+      <p class="crumb"><a href="${countryHref(code)}">${c.flag} ${esc(c.name)}</a> <span>›</span> ${esc(name)}</p>
+      <div class="seg">${segBtn('cf.status', 'all', f.status, '全部', all.length)}${segBtn('cf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('cf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
+      ${cats.length > 1 ? `<div class="chips">
+        <button class="chip ${f.cat === 'all' ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="all">全部類別</button>
+        ${cats.map(ct => `<button class="chip ${f.cat === ct.id ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="${ct.id}">${ct.icon} ${ct.name}</button>`).join('')}
+      </div>` : ''}
+      ${!ps.length ? `<div class="empty small">沒有符合條件的地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`
+        : districts.length === 1 && !districts[0][0] ? cards(ps)
+          : districts.map(([d, list]) => `<section class="group">
+            <h3 class="group-title">📍 ${esc(d || '其他')}<span class="count">${list.length}</span></h3>
+            ${cards(list)}
+          </section>`).join('')}`,
     fab: fabHTML(newHref),
   };
 }
@@ -604,7 +638,7 @@ function viewPlace(id) {
   const reviews = g && Array.isArray(g.reviews) ? g.reviews : [];
 
   const pk = prevKey();
-  const back = pk && LIST_ROUTE.test(pk) ? pk : `#/country/${encodeURIComponent(p.country || '_')}`;
+  const back = pk && LIST_ROUTE.test(pk) ? pk : cityHref(p.country, p.region);
   const tab = /^#\/(countries|country\/)/.test(back) ? 'countries' : /^#\/list/.test(back) ? 'lists' : 'places';
   return {
     title: '', back, tab, cls: 'no-top-pad',
@@ -618,7 +652,7 @@ function viewPlace(id) {
           <span class="badge neutral">${cat.icon} ${cat.name}</span>
         </div>
         <h2 class="place-name">${esc(p.name)}</h2>
-        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${c.flag} ${esc(c.name)}</a>${[p.region, p.district].filter(Boolean).map(x => ` <span class="sep">›</span> ${esc(x)}`).join('')}</p>
+        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${c.flag} ${esc(c.name)}</a>${p.region ? ` <span class="sep">›</span> <a href="${cityHref(p.country, p.region)}">${esc(p.region)}</a>` : ''}${p.district ? ` <span class="sep">›</span> ${esc(p.district)}` : ''}</p>
         ${p.tags.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       </section>
 
@@ -709,7 +743,7 @@ function initForm(id, q) {
     S.form = {
       key: location.hash, isNew: true, id: uid(),
       name: '', status: q.status === 'wishlist' ? 'wishlist' : 'visited', category: CATEGORY_MAP[q.category] ? q.category : 'attraction',
-      countryText: countryText(country), region: '', district: '', address: '', mapsUrl: '',
+      countryText: countryText(country), region: q.region || '', district: '', address: '', mapsUrl: '',
       rating: 0, recommend: false, visitDate: '', notes: '', price: 0, tagsText: '',
       extRatings: [], photos: [], google: null,
       lodging: { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
@@ -990,7 +1024,7 @@ function viewList(id) {
         </div>
         ${l.notes ? `<p class="notes small">${esc(l.notes)}</p>` : ''}
       </section>
-      ${wishes.length ? `<a class="card pad wish-link" href="#/country/${encodeURIComponent(l.country)}">🔖 ${esc(c.name)}有 <b>${wishes.length}</b> 個想去的地點，出發前看一下 ${I.chevR}</a>` : ''}
+      ${wishes.length ? `<a class="card pad wish-link" href="#/places" data-act="gotoPlaces" data-status="wishlist" data-country="${esc(l.country)}">🔖 ${esc(c.name)}有 <b>${wishes.length}</b> 個想去的地點，出發前看一下 ${I.chevR}</a>` : ''}
       ${checklistHTML(l, 'list', edit, hide)}`,
   };
 }
@@ -1133,7 +1167,7 @@ function parseRoute() {
 function route(parts, q) {
   switch (parts[0]) {
     case undefined: case 'countries': return viewCountries();
-    case 'country': return viewCountry(parts[1] || '_');
+    case 'country': return parts[2] ? viewCity(parts[1], parts[2]) : viewCountry(parts[1] || '_');
     case 'places': return viewPlaces();
     case 'place':
       if (parts[1] === 'new') return viewPlaceForm(null, q);
@@ -1572,7 +1606,7 @@ const ACT = {
   setFilter: el => { setPath(S.ui, el.dataset.k, el.dataset.v); rerender(); },
   togglePfRec: () => { S.ui.pf.rec = !S.ui.pf.rec; rerender(); },
   gotoPlaces: el => {
-    S.ui.pf = { q: '', status: el.dataset.status || 'all', cat: 'all', country: 'all', sort: el.dataset.rec ? 'rating' : 'recent', rec: !!el.dataset.rec };
+    S.ui.pf = { q: '', status: el.dataset.status || 'all', cat: 'all', country: el.dataset.country || 'all', sort: el.dataset.rec ? 'rating' : 'recent', rec: !!el.dataset.rec };
     go('#/places');
   },
 
@@ -1705,7 +1739,7 @@ const ACT = {
     toast('已刪除');
     const pk = prevKey();
     if (pk && LIST_ROUTE.test(pk)) navBack();
-    else navReplace(S.data.places.some(x => x.country === p.country) ? `#/country/${encodeURIComponent(p.country || '_')}` : '#/countries');
+    else navReplace(S.data.places.some(x => x.country === p.country) ? countryHref(p.country) : '#/countries');
   },
 
   /* 表單 */
