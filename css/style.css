@@ -214,6 +214,9 @@ h1, h2, h3 { margin: 0; line-height: 1.3; }
 .group { margin: 18px 0 8px; }
 .group-title { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 750; margin: 0 4px 8px; }
 .group-title .count { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; }
+.subgroup + .subgroup { margin-top: 12px; }
+.subgroup-title { display: flex; align-items: center; gap: 6px; margin: 0 4px 6px 8px; font-size: 13.5px; font-weight: 650; color: var(--muted); }
+.subgroup-title span { font-size: 12px; font-weight: 600; opacity: .8; }
 
 .row {
   display: flex; align-items: center; gap: 12px;

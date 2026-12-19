@@ -73,6 +73,32 @@ function regionOptions(code) {
   return [...set].map(r => `<option value="${esc(r)}"></option>`).join('');
 }
 
+function districtOptions(code, region) {
+  const r = String(region || '').trim();
+  const set = new Set(S.data.places.filter(p => p.country === code && p.district && (!r || p.region === r)).map(p => p.district));
+  return [...set].map(d => `<option value="${esc(d)}"></option>`).join('');
+}
+/* 從地址判斷「區」，例如「407台灣臺中市西屯區…」→「西屯區」。支援台灣、日本、韓國、中國的中文地址 */
+function bareArea(s) {
+  const full = String(s || '').replace(/臺/g, '台');
+  const cut = full.replace(/(特別自治市|特別市|廣域市|都|府|縣|県|道|市|區|区|省|州|郡)$/, '');
+  return cut.length >= 2 ? cut : full;   // 「京都」「東區」不能切成一個字
+}
+function sameArea(a, b) { return !!a && !!b && (a === b || bareArea(a) === bareArea(b)); }
+function districtFromAddress(code, address, region) {
+  const a = String(address || '').replace(/臺/g, '台').replace(/県/g, '縣').replace(/区/g, '區');
+  let m = null;
+  if (code === 'TW') {
+    m = a.match(/(?:台北|新北|桃園|台中|台南|高雄|基隆|新竹|嘉義)市\s*([^\d\s,，區]{1,3}區)/)
+      || a.match(/(?:新竹|苗栗|彰化|南投|雲林|嘉義|屏東|宜蘭|花蓮|台東|澎湖|金門|連江)縣\s*([^\d\s,，]{1,3}?[鄉鎮市])/);
+  } else if (code === 'JP' || code === 'KR' || code === 'CN') {
+    m = a.match(/(?:東京都|市)\s*([^市\d\s,，區]{1,5}區)/);
+    if (!m && code === 'JP') m = a.match(/(?:東京都|北海道|府|縣)\s*([^\d\s,，]{1,6}?市市?)/);
+    if (!m && code === 'KR') m = a.match(/道\s*([^\d\s,，]{1,6}?[市郡])/);
+  }
+  return m && !sameArea(m[1], region) ? m[1] : '';
+}
+
 /* ---------- 圖示（SVG） ---------- */
 const svg = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -149,6 +175,9 @@ function normPlace(p) {
     category: CATEGORY_MAP[p.category] ? p.category : 'other',
     country: String(p.country || ''),
     region: String(p.region || ''),
+    // 舊資料沒有「區」：依地址補上；使用者自己清空的（空字串）則保留
+    district: p.district != null ? String(p.district)
+      : districtFromAddress(p.country, p.address || (p.google && p.google.address), p.region),
     address: String(p.address || ''),
     mapsUrl: normUrl(p.mapsUrl),
     rating: num(p.rating, 0, 5),
@@ -286,7 +315,7 @@ function mapsUrlOf(p) {
   if (p.mapsUrl) return p.mapsUrl;
   if (p.google && p.google.uri) return p.google.uri;
   const c = countryInfo(p.country);
-  const where = p.address || [p.region, c.code ? c.name : ''].filter(Boolean).join(' ');
+  const where = p.address || [p.district, p.region, c.code ? c.name : ''].filter(Boolean).join(' ');
   const q = [p.name, where].filter(Boolean).join(' ');
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 }
@@ -332,7 +361,7 @@ function placeCard(p, o = {}) {
   const thumb = p.photos.length
     ? `<img class="thumb" data-photo="${esc(p.photos[0])}" alt="">`
     : `<span class="thumb thumb-emoji cat-${esc(p.category)}">${cat.icon}</span>`;
-  const meta = [cat.name, o.hideCountry ? '' : `${c.flag} ${c.name}`, o.hideRegion ? '' : p.region].filter(Boolean).map(esc).join(' · ');
+  const meta = [cat.name, o.hideCountry ? '' : `${c.flag} ${c.name}`, o.hideRegion ? '' : [p.region, p.district].filter(Boolean).join(' ')].filter(Boolean).map(esc).join(' · ');
   const ext = bestExtRating(p);
   const status = isVisited(p)
     ? `${p.rating ? starsHTML(p.rating, 'sm') : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}`
@@ -358,7 +387,7 @@ function viewCountries() {
       body: `<div class="empty">
         <div class="empty-icon">🧭</div>
         <h2>開始記錄你的旅遊足跡</h2>
-        <p>把去過、想推薦的地方，和還沒去、想去的口袋名單都存起來，APP 會自動依「洲 → 國家 → 區域」幫你整理。</p>
+        <p>把去過、想推薦的地方，和還沒去、想去的口袋名單都存起來，APP 會自動依「洲 → 國家 → 城市 → 區」幫你整理。</p>
         <a class="btn primary" href="#/place/new">${I.plus} 新增第一個地點</a>
         <button class="btn ghost" data-act="loadSample">載入範例資料看看</button>
       </div>`,
@@ -394,8 +423,9 @@ function countryResultsHTML() {
     c: countryInfo(code), ps,
     visited: ps.filter(isVisited).length, wish: ps.filter(p => !isVisited(p)).length,
     regions: [...new Set(ps.map(p => p.region).filter(Boolean))],
+    districts: [...new Set(ps.map(p => p.district).filter(Boolean))],
   }));
-  if (q) rows = rows.filter(r => r.c.name.toLowerCase().includes(q) || r.c.en.toLowerCase().includes(q) || r.regions.some(x => x.toLowerCase().includes(q)));
+  if (q) rows = rows.filter(r => r.c.name.toLowerCase().includes(q) || r.c.en.toLowerCase().includes(q) || [...r.regions, ...r.districts].some(x => x.toLowerCase().includes(q)));
   if (!rows.length) return '<div class="empty small">找不到符合的國家或城市</div>';
   let html = '';
   for (const ct of CONTINENTS) {
@@ -409,7 +439,7 @@ function countryResultsHTML() {
 }
 function countryRow(r) {
   const n = r.regions.length;
-  const rt = n ? r.regions.slice(0, 4).join('、') + (n > 4 ? ` 等 ${n} 區` : '') : '尚未分區';
+  const rt = n ? r.regions.slice(0, 4).join('、') + (n > 4 ? ` 等 ${n} 個城市` : '') : '尚未填城市';
   return `<a class="row country-row" href="#/country/${encodeURIComponent(r.c.code || '_')}">
     <span class="flag-lg">${r.c.flag}</span>
     <span class="row-main"><b>${esc(r.c.name)}</b><small>${esc(rt)}</small></span>
@@ -418,6 +448,21 @@ function countryRow(r) {
 }
 
 /* ---------- 單一國家（依區域） ---------- */
+/* 依欄位分組：數量多的在前，沒填的放最後 */
+function groupPlaces(ps, key) {
+  const groups = new Map();
+  for (const p of ps) {
+    if (!groups.has(p[key])) groups.set(p[key], []);
+    groups.get(p[key]).push(p);
+  }
+  return [...groups.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length || a[0].localeCompare(b[0], 'zh-Hant'));
+}
+function regionGroupHTML(list) {
+  const cards = ps => `<div class="card list">${ps.map(p => placeCard(p, { hideCountry: true, hideRegion: true })).join('')}</div>`;
+  const ds = groupPlaces(list, 'district');
+  if (ds.length === 1 && !ds[0][0]) return cards(list);
+  return ds.map(([d, ps]) => `<div class="subgroup"><h4 class="subgroup-title">${esc(d || '其他')}<span>${ps.length}</span></h4>${cards(ps)}</div>`).join('');
+}
 function viewCountry(code) {
   if (code === '_') code = '';
   if (S.ui.cfCode !== code) { S.ui.cf = { status: 'all', cat: 'all' }; S.ui.cfCode = code; }
@@ -427,12 +472,7 @@ function viewCountry(code) {
   const nV = all.filter(isVisited).length;
   const cats = CATEGORIES.filter(ct => all.some(p => p.category === ct.id));
   const ps = all.filter(p => (f.status === 'all' || p.status === f.status) && (f.cat === 'all' || p.category === f.cat));
-  const groups = new Map();
-  for (const p of sortPlaces(ps, 'rating')) {
-    if (!groups.has(p.region)) groups.set(p.region, []);
-    groups.get(p.region).push(p);
-  }
-  const regions = [...groups.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length || a[0].localeCompare(b[0], 'zh-Hant'));
+  const regions = groupPlaces(sortPlaces(ps, 'rating'), 'region');
   const lists = code ? S.data.lists.filter(l => l.country === code) : [];
   const continent = CONTINENTS.find(x => x.id === c.continent);
   const newHref = `#/place/new?country=${encodeURIComponent(code)}`;
@@ -443,7 +483,7 @@ function viewCountry(code) {
       <section class="country-hero">
         <span class="flag-xl">${c.flag}</span>
         <div><h2>${esc(c.name)}</h2><p>${[c.en, continent && continent.name].filter(Boolean).map(esc).join(' · ')}</p></div>
-        <div class="country-hero-stats"><span><b>${nV}</b>去過</span><span><b>${all.length - nV}</b>想去</span><span><b>${new Set(all.map(p => p.region).filter(Boolean)).size}</b>區域</span></div>
+        <div class="country-hero-stats"><span><b>${nV}</b>去過</span><span><b>${all.length - nV}</b>想去</span><span><b>${new Set(all.map(p => p.region).filter(Boolean)).size}</b>城市</span></div>
       </section>
       <div class="seg">${segBtn('cf.status', 'all', f.status, '全部', all.length)}${segBtn('cf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('cf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
       ${cats.length > 1 ? `<div class="chips">
@@ -452,8 +492,8 @@ function viewCountry(code) {
       </div>` : ''}
       ${regions.length ? regions.map(([r, list]) => `
         <section class="group">
-          <h3 class="group-title">📍 ${esc(r || '未分區')}<span class="count">${list.length}</span></h3>
-          <div class="card list">${list.map(p => placeCard(p, { hideCountry: true, hideRegion: true })).join('')}</div>
+          <h3 class="group-title">📍 ${esc(r || '未填城市')}<span class="count">${list.length}</span></h3>
+          ${regionGroupHTML(list)}
         </section>`).join('') : `<div class="empty small">沒有符合條件的地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`}
       ${code ? `<section class="group">
         <h3 class="group-title">🧳 ${esc(c.name)}的行李清單</h3>
@@ -476,7 +516,7 @@ function filteredPlaces() {
   if (q) {
     ps = ps.filter(p => {
       const c = countryInfo(p.country);
-      return [p.name, p.region, p.address, p.notes, c.name, c.en, catOf(p.category).name, ...p.tags, p.lodging && p.lodging.room]
+      return [p.name, p.region, p.district, p.address, p.notes, c.name, c.en, catOf(p.category).name, ...p.tags, p.lodging && p.lodging.room]
         .some(x => x && String(x).toLowerCase().includes(q));
     });
   }
@@ -578,7 +618,7 @@ function viewPlace(id) {
           <span class="badge neutral">${cat.icon} ${cat.name}</span>
         </div>
         <h2 class="place-name">${esc(p.name)}</h2>
-        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${c.flag} ${esc(c.name)}</a>${p.region ? ` <span class="sep">›</span> ${esc(p.region)}` : ''}</p>
+        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${c.flag} ${esc(c.name)}</a>${[p.region, p.district].filter(Boolean).map(x => ` <span class="sep">›</span> ${esc(x)}`).join('')}</p>
         ${p.tags.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       </section>
 
@@ -669,7 +709,7 @@ function initForm(id, q) {
     S.form = {
       key: location.hash, isNew: true, id: uid(),
       name: '', status: q.status === 'wishlist' ? 'wishlist' : 'visited', category: CATEGORY_MAP[q.category] ? q.category : 'attraction',
-      countryText: countryText(country), region: '', address: '', mapsUrl: '',
+      countryText: countryText(country), region: '', district: '', address: '', mapsUrl: '',
       rating: 0, recommend: false, visitDate: '', notes: '', price: 0, tagsText: '',
       extRatings: [], photos: [], google: null,
       lodging: { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
@@ -720,7 +760,7 @@ function gListHTML(f) {
     return `<div class="g-linked"><span>✓ 已連結 Google：<b>${esc(g.name)}</b>${g.rating ? ` ★ ${esc(g.rating)}（${fmtNum(g.count)} 則）` : ''}</span>
       <button type="button" class="btn sm ghost" data-act="gUnlink">取消連結</button></div>`;
   }
-  return '<p class="muted small g-tip">輸入名稱會即時跳出 Google 建議，點一下就自動填好名稱、地址、國家、城市、類別，以及 Google 評分與評論。</p>';
+  return '<p class="muted small g-tip">輸入名稱會即時跳出 Google 建議，點一下就自動填好名稱、地址、國家、城市、區、類別，以及 Google 評分與評論。</p>';
 }
 function updateGList() {
   const el = $('#gList');
@@ -770,9 +810,11 @@ function viewPlaceForm(id, q) {
           <label class="field"><span>國家／地區 <em>*</em></span>
             <span class="input-flag"><span id="countryFlag">${code ? countryInfo(code).flag : '🌐'}</span><input id="fCountry" data-bind="countryText" data-live="countryInput" list="allCountries" value="${esc(f.countryText)}" placeholder="輸入或選擇，例：日本"></span>
           </label>
-          <label class="field"><span>區域／城市</span><input data-bind="region" list="regionList" value="${esc(f.region)}" placeholder="例：東京、京都"></label>
+          <label class="field"><span>區域／城市</span><input data-bind="region" data-live="regionInput" list="regionList" value="${esc(f.region)}" placeholder="例：東京、京都"></label>
         </div>
         <datalist id="regionList">${regionOptions(code)}</datalist>
+        <label class="field"><span>區</span><input data-bind="district" list="districtList" value="${esc(f.district)}" placeholder="選填，例：西屯區、台東區"></label>
+        <datalist id="districtList">${districtOptions(code, f.region)}</datalist>
         <label class="field"><span>地址</span><input data-bind="address" value="${esc(f.address)}" placeholder="選填"></label>
         <label class="field"><span>Google 地圖連結</span><input data-bind="mapsUrl" type="url" inputmode="url" value="${esc(f.mapsUrl)}" placeholder="選填：貼上 Google 地圖的分享連結"></label>
       </section>
@@ -1375,7 +1417,8 @@ async function gFetchPlace(id, pred) {
   const country = cc ? (COUNTRY_MAP[cc.shortText] ? cc.shortText : 'X:' + (cc.longText || cc.shortText)) : '';
   const meta = {
     country,
-    comps: { locality: text('locality') || text('postal_town'), admin2: text('administrative_area_level_2'), admin1: text('administrative_area_level_1') },
+    comps: { locality: text('locality') || text('postal_town'), admin2: text('administrative_area_level_2'), admin1: text('administrative_area_level_1'),
+      admin3: text('administrative_area_level_3'), sub: text('sublocality_level_1') || text('sublocality'), hood: text('neighborhood') },
     types: [place.primaryType, ...(place.types || [])].filter(Boolean),
     price: PRICE_MAP[String(place.priceLevel || '').toUpperCase()] || 0,
   };
@@ -1439,6 +1482,18 @@ function pickRegion(code, comps) {
   if (code === 'TW' && comps.admin1) return norm(comps.admin1);
   return cands[0] || '';
 }
+/* 城市底下的「區」：先看地址，再看 Google 的行政區欄位 */
+function pickDistrict(code, region, comps, address) {
+  const hit = districtFromAddress(code, address, region);
+  if (hit) return hit;
+  const c = comps || {};
+  const cands = code === 'TW' ? [c.admin3, c.admin2, c.locality, c.sub].filter(x => /[區鄉鎮市]$/.test(x || ''))
+    : code === 'HK' || code === 'MO' || code === 'SG' ? [c.hood, c.sub, c.locality]
+      : [c.sub, c.locality, c.hood];
+  const country = countryText(code);
+  return cands.map(x => String(x || '').replace(/臺/g, '台').trim())
+    .find(x => x && !sameArea(x, region) && !sameArea(x, country)) || '';
+}
 function applyGoogleToForm(f, g, meta) {
   if (g.name) f.name = g.name;
   if (g.address) f.address = g.address;
@@ -1447,6 +1502,7 @@ function applyGoogleToForm(f, g, meta) {
   if (meta.country) f.countryText = countryText(meta.country);
   const region = pickRegion(meta.country, meta.comps);
   if (region) f.region = region;
+  f.district = pickDistrict(meta.country, f.region, meta.comps, g.address);
   const cat = guessCategory(meta.types);
   if (cat) f.category = cat;
   if (meta.price && !f.price) f.price = meta.price;
@@ -1465,15 +1521,15 @@ function googleErrMsg(e) {
 function addSampleData() {
   const now = Date.now();
   const raw = [
-    { name: '淺草寺', status: 'visited', category: 'attraction', country: 'JP', region: '東京', rating: 5, recommend: true, visitDate: '2025-04-03', notes: '（範例）清晨 7 點前去人很少，雷門和五重塔都很好拍。', tags: ['寺廟', '拍照'], price: 1 },
-    { name: '伏見稻荷大社', status: 'visited', category: 'attraction', country: 'JP', region: '京都', rating: 5, recommend: true, visitDate: '2025-04-06', notes: '（範例）千本鳥居一路往上爬，越上面人越少，記得穿好走的鞋。', tags: ['神社', '健行'] },
-    { name: '黑門市場', status: 'wishlist', category: 'food', country: 'JP', region: '大阪', notes: '（範例）想去吃海鮮，早上去比較新鮮。', tags: ['市場', '海鮮'], price: 2 },
-    { name: '札幌雪祭', status: 'wishlist', category: 'activity', country: 'JP', region: '北海道（札幌・小樽）', notes: '（範例）每年 2 月初舉辦，要提早訂住宿。', tags: ['冬季', '祭典'] },
-    { name: '太魯閣國家公園', status: 'visited', category: 'nature', country: 'TW', region: '花蓮縣', rating: 5, recommend: true, visitDate: '2024-10-12', notes: '（範例）峽谷很壯觀，出發前記得查步道開放狀況。', tags: ['步道', '峽谷'] },
-    { name: '赤崁樓', status: 'visited', category: 'attraction', country: 'TW', region: '台南市', rating: 4, recommend: true, visitDate: '2024-06-01', notes: '（範例）晚上點燈很有氣氛，附近小吃很多。', tags: ['古蹟'] },
+    { name: '淺草寺', status: 'visited', category: 'attraction', country: 'JP', region: '東京', district: '台東區', rating: 5, recommend: true, visitDate: '2025-04-03', notes: '（範例）清晨 7 點前去人很少，雷門和五重塔都很好拍。', tags: ['寺廟', '拍照'], price: 1 },
+    { name: '伏見稻荷大社', status: 'visited', category: 'attraction', country: 'JP', region: '京都', district: '伏見區', rating: 5, recommend: true, visitDate: '2025-04-06', notes: '（範例）千本鳥居一路往上爬，越上面人越少，記得穿好走的鞋。', tags: ['神社', '健行'] },
+    { name: '黑門市場', status: 'wishlist', category: 'food', country: 'JP', region: '大阪', district: '中央區', notes: '（範例）想去吃海鮮，早上去比較新鮮。', tags: ['市場', '海鮮'], price: 2 },
+    { name: '札幌雪祭', status: 'wishlist', category: 'activity', country: 'JP', region: '北海道（札幌・小樽）', district: '中央區', notes: '（範例）每年 2 月初舉辦，要提早訂住宿。', tags: ['冬季', '祭典'] },
+    { name: '太魯閣國家公園', status: 'visited', category: 'nature', country: 'TW', region: '花蓮縣', district: '秀林鄉', rating: 5, recommend: true, visitDate: '2024-10-12', notes: '（範例）峽谷很壯觀，出發前記得查步道開放狀況。', tags: ['步道', '峽谷'] },
+    { name: '赤崁樓', status: 'visited', category: 'attraction', country: 'TW', region: '台南市', district: '中西區', rating: 4, recommend: true, visitDate: '2024-06-01', notes: '（範例）晚上點燈很有氣氛，附近小吃很多。', tags: ['古蹟'] },
     { name: '恰圖恰週末市集', status: 'wishlist', category: 'shopping', country: 'TH', region: '曼谷', notes: '（範例）只有週末開，很大，記得穿輕便、帶水。', tags: ['市集'], price: 1 },
     { name: '清邁古城住宿（範例，可改成你訂的飯店）', status: 'wishlist', category: 'lodging', country: 'TH', region: '清邁', notes: '（範例）住古城內，走路就能逛週日夜市。', lodging: { price: 'NT$1,500', platform: 'Agoda', checkIn: '', checkOut: '', room: '雙人房含早餐' } },
-    { name: '景福宮', status: 'wishlist', category: 'attraction', country: 'KR', region: '首爾', notes: '（範例）穿韓服可以免費入場。', tags: ['宮殿', '韓服'] },
+    { name: '景福宮', status: 'wishlist', category: 'attraction', country: 'KR', region: '首爾', district: '鍾路區', notes: '（範例）穿韓服可以免費入場。', tags: ['宮殿', '韓服'] },
     { name: '羅浮宮', status: 'wishlist', category: 'attraction', country: 'FR', region: '巴黎', notes: '（範例）先上官網預約入場時段。', tags: ['博物館'] },
   ];
   raw.forEach((o, i) => S.data.places.push(normPlace({ ...o, id: uid(), createdAt: now - i * 1000, updatedAt: now - i * 1000 })));
@@ -1602,7 +1658,7 @@ const ACT = {
       let placeId = el.dataset.research ? null : p.google && p.google.placeId;
       if (!placeId) {
         const c = countryInfo(p.country);
-        const query = [p.name, p.address || [p.region, c.code ? c.name : ''].filter(Boolean).join(' ')].filter(Boolean).join(' ');
+        const query = [p.name, p.address || [p.district, p.region, c.code ? c.name : ''].filter(Boolean).join(' ')].filter(Boolean).join(' ');
         const results = await gSearch(query);
         if (!results.length) { toast('Google 找不到這個地點，試著把名稱或地址寫完整一點'); return; }
         if (results.length === 1 && !el.dataset.research) placeId = results[0].id;
@@ -1615,9 +1671,10 @@ const ACT = {
           if (!placeId) return;
         }
       }
-      const { google: g } = await gFetchPlace(placeId);
+      const { google: g, meta } = await gFetchPlace(placeId);
       p.google = g;
       if (!p.address && g.address) p.address = g.address;
+      if (!p.district && meta.country === p.country) p.district = pickDistrict(p.country, p.region, meta.comps, g.address);
       touch(p);
       toast('已帶入 Google 評分與評論');
     } catch (err) {
@@ -1632,7 +1689,7 @@ const ACT = {
     const p = placeById(el.dataset.id);
     if (!p) return;
     const c = countryInfo(p.country);
-    const lines = [`📍 ${p.name}`, `${c.flag} ${c.name}${p.region ? ' · ' + p.region : ''}`];
+    const lines = [`📍 ${p.name}`, `${c.flag} ${c.name}${[p.region, p.district].filter(Boolean).map(x => ' · ' + x).join('')}`];
     if (isVisited(p) && p.rating) lines.push(`我的評分：${'★'.repeat(p.rating)}${'☆'.repeat(5 - p.rating)}${p.recommend ? '  👍 推薦' : ''}`);
     if (p.notes) lines.push('', p.notes);
     lines.push('', mapsUrlOf(p));
@@ -1957,7 +2014,9 @@ const LIVE = {
     const code = resolveCountry(el.value);
     $('#countryFlag').textContent = code ? countryInfo(code).flag : '🌐';
     $('#regionList').innerHTML = regionOptions(code);
+    $('#districtList').innerHTML = districtOptions(code, S.form && S.form.region);
   },
+  regionInput(el) { $('#districtList').innerHTML = districtOptions(resolveCountry(S.form && S.form.countryText), el.value); },
   gSuggest(el) {
     const f = S.form;
     if (!f || !S.data.settings.googleKey) return;
@@ -2107,7 +2166,9 @@ const SUBMIT = {
     const visited = f.status === 'visited';
     const p = normPlace({
       id: f.id, name, status: f.status, category: f.category, country,
-      region: (f.region || '').trim(), address: (f.address || '').trim(), mapsUrl: f.mapsUrl,
+      region: (f.region || '').trim(),
+      district: (f.district || '').trim() || (f.isNew ? undefined : ''),   // 新地點沒填時，依地址自動判斷
+      address: (f.address || '').trim(), mapsUrl: f.mapsUrl,
       rating: visited ? f.rating : 0, recommend: visited && f.recommend, visitDate: visited ? f.visitDate : '',
       notes: (f.notes || '').trim(), price: f.price,
       tags: (f.tagsText || '').split(/[,，、;；#\s]+/).map(s => s.trim()).filter(Boolean),
