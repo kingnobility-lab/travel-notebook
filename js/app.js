@@ -742,7 +742,7 @@ function initForm(id, q) {
     const country = q.country != null ? (q.country === '_' ? '' : q.country) : '';
     S.form = {
       key: location.hash, isNew: true, id: uid(),
-      name: '', status: q.status === 'wishlist' ? 'wishlist' : 'visited', category: CATEGORY_MAP[q.category] ? q.category : 'attraction',
+      name: '', status: q.status === 'visited' ? 'visited' : 'wishlist', category: CATEGORY_MAP[q.category] ? q.category : 'attraction',
       countryText: countryText(country), region: q.region || '', district: '', address: '', mapsUrl: '',
       rating: 0, recommend: false, visitDate: '', notes: '', price: 0, tagsText: '',
       extRatings: [], photos: [], google: null,
@@ -831,8 +831,8 @@ function viewPlaceForm(id, q) {
     ${googleBoxHTML(f)}
     <form class="form" data-submit="savePlace" novalidate autocomplete="off">
       <div class="seg big">
-        <button type="button" class="seg-btn ${visited ? 'on visited' : ''}" data-act="formSet" data-k="status" data-v="visited">✓ 已去過・推薦</button>
         <button type="button" class="seg-btn ${!visited ? 'on wish' : ''}" data-act="formSet" data-k="status" data-v="wishlist">♡ 想去・待評</button>
+        <button type="button" class="seg-btn ${visited ? 'on visited' : ''}" data-act="formSet" data-k="status" data-v="visited">✓ 已去過・推薦</button>
       </div>
 
       <section class="card pad">
