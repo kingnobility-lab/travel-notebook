@@ -17,6 +17,7 @@
   ],
   "shortcuts": [
     { "name": "新增地點", "url": "./#/place/new" },
-    { "name": "行李清單", "url": "./#/lists" }
+    { "name": "行李清單", "url": "./#/lists" },
+    { "name": "記一杯手搖", "url": "./#/drink/new" }
   ]
 }

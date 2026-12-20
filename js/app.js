@@ -104,6 +104,8 @@ const svg = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="curren
 const I = {
   globe: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
   pin: svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>'),
+  cup: svg('<path d="M6 8h12l-1.4 12.2a2 2 0 0 1-2 1.8H9.4a2 2 0 0 1-2-1.8z"/><path d="M5 8h14"/><path d="m12 8 1.5-6H16"/><path d="M10 18h.01M14 18h.01M12 15.5h.01"/>'),
+  list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   luggage: svg('<path d="M6 20a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2"/><path d="M8 18V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v14"/><path d="M10 20h4"/><circle cx="16" cy="20" r="2"/><circle cx="8" cy="20" r="2"/>'),
   settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
@@ -116,6 +118,7 @@ const I = {
   edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
   trash: svg('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'),
   ext: svg('<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'),
+  menu: svg('<path d="M3 6h18M3 12h18M3 18h18"/>'),
   more: svg('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'),
   check: svg('<path d="M20 6 9 17l-5-5"/>'),
   x: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
@@ -145,6 +148,9 @@ const S = {
     pf: { q: '', status: 'all', cat: 'all', country: 'all', sort: 'recent', rec: false },
     cf: { status: 'all', cat: 'all' },
     cfCode: null,
+    mode: 'travel',
+    drinkQ: '',
+    df: { q: '', v: 'all', sort: 'recent' },
     collapsed: {},
     hideDone: false,
     listEdit: null,
@@ -163,6 +169,7 @@ const touch = o => { if (o) o.updatedAt = Date.now(); save(); };
 const placeById = id => S.data.places.find(p => p.id === id);
 const listById = id => S.data.lists.find(l => l.id === id);
 const tplById = id => S.data.templates.find(t => t.id === id);
+const allPhotoIds = () => [...new Set([...S.data.places, ...S.data.drinks].flatMap(x => x.photos))];
 
 /* ---------- 資料正規化 ---------- */
 function normPlace(p) {
@@ -237,6 +244,7 @@ function normalizeData(d) {
     version: 1,
     places: (Array.isArray(d.places) ? d.places : []).map(normPlace).filter(Boolean),
     lists: (Array.isArray(d.lists) ? d.lists : []).map(normList).filter(Boolean),
+    drinks: (Array.isArray(d.drinks) ? d.drinks : []).map(normDrink).filter(Boolean),
     templates: Array.isArray(d.templates) ? d.templates.map(normTpl).filter(Boolean) : defaultTemplates(),
     settings: { googleKey: '', lastBackup: 0, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) },
   };
@@ -863,6 +871,13 @@ function extRowHTML(r, i) {
     <button type="button" class="icon-btn sm danger" data-act="formDelExt" data-i="${i}" aria-label="刪除">${I.trash}</button>
   </div>`;
 }
+const photoFieldHTML = f => `<section class="card pad">
+        <div class="card-head"><h3 class="card-title">照片</h3><span class="muted small">${f.photos.length}/${MAX_PHOTOS}</span></div>
+        <div class="photo-grid">
+          ${f.photos.map(ph => `<div class="photo-item"><img data-photo="${esc(ph)}" alt=""><button type="button" class="photo-del" data-act="formDelPhoto" data-id="${esc(ph)}" aria-label="移除照片">${I.x}</button></div>`).join('')}
+          ${f.photos.length < MAX_PHOTOS ? `<label class="photo-add">${I.camera}<span>加入照片</span><input type="file" accept="image/*" multiple data-chg="addPhotos" hidden></label>` : ''}
+        </div>
+      </section>`;
 function viewPlaceForm(id, q) {
   if (!S.form || S.form.key !== location.hash) {
     if (!initForm(id, q)) return notFound();
@@ -941,13 +956,7 @@ function viewPlaceForm(id, q) {
         ${f.extRatings.length ? f.extRatings.map(extRowHTML).join('') : '<p class="muted small">記錄 Google、Booking、Agoda、Tripadvisor 等平台的分數，方便比較要住哪、吃哪家。</p>'}
       </section>
 
-      <section class="card pad">
-        <div class="card-head"><h3 class="card-title">照片</h3><span class="muted small">${f.photos.length}/${MAX_PHOTOS}</span></div>
-        <div class="photo-grid">
-          ${f.photos.map(ph => `<div class="photo-item"><img data-photo="${esc(ph)}" alt=""><button type="button" class="photo-del" data-act="formDelPhoto" data-id="${esc(ph)}" aria-label="移除照片">${I.x}</button></div>`).join('')}
-          ${f.photos.length < MAX_PHOTOS ? `<label class="photo-add">${I.camera}<span>加入照片</span><input type="file" accept="image/*" multiple data-chg="addPhotos" hidden></label>` : ''}
-        </div>
-      </section>
+      ${photoFieldHTML(f)}
 
       <div class="form-actions">
         <a class="btn ghost" href="${back}" data-act="back" data-href="${back}">取消</a>
@@ -1114,7 +1123,6 @@ function viewTemplate(id) {
 function viewSettings() {
   const st = stats();
   const key = S.data.settings.googleKey || '';
-  const photoCount = S.data.places.reduce((s, p) => s + p.photos.length, 0);
   const last = S.data.settings.lastBackup;
   return {
     title: '設定', tab: 'settings',
@@ -1125,7 +1133,9 @@ function viewSettings() {
           <div><b>${st.total}</b><span>地點</span></div>
           <div><b>${st.countriesAll}</b><span>國家／地區</span></div>
           <div><b>${S.data.lists.length}</b><span>行李清單</span></div>
-          <div><b>${photoCount}</b><span>照片</span></div>
+          <div><b>${S.data.drinks.length}</b><span>手搖飲（杯）</span></div>
+          <div><b>${drinkShops().length}</b><span>手搖店</span></div>
+          <div><b>${allPhotoIds().length}</b><span>照片</span></div>
         </div>
       </section>
 
@@ -1187,18 +1197,34 @@ function viewSettings() {
  * 版面與路由
  * ============================================================ */
 function navHTML(tab) {
-  const items = [['countries', '足跡', I.globe], ['places', '地點', I.pin], ['lists', '行李清單', I.luggage], ['settings', '設定', I.settings]];
+  const items = S.ui.mode === 'drink'
+    ? [['drinks', '店家', I.cup], ['drinks/all', '品項', I.list], ['settings', '設定', I.settings]]
+    : [['countries', '足跡', I.globe], ['places', '地點', I.pin], ['lists', '行李清單', I.luggage], ['settings', '設定', I.settings]];
   return `<nav class="tabbar" aria-label="主選單">
     <div class="nav-brand"><span>🧭</span>旅遊筆記本</div>
     ${items.map(([id, label, ic]) => `<a href="#/${id}" class="tab ${tab === id ? 'active' : ''}" ${tab === id ? 'aria-current="page"' : ''}>${ic}<span>${label}</span></a>`).join('')}
   </nav>`;
 }
+/* 右上角選單：切換「旅遊足跡」與「手搖評價」 */
+function menuHTML() {
+  const st = stats();
+  const mode = S.ui.mode;
+  const card = (id, href, icon, name, sub) => `<a class="mode-card ${id} ${mode === id ? 'on' : ''}" href="${href}" data-act="menuGo" ${mode === id ? 'aria-current="true"' : ''}>
+    <span class="mode-ic">${icon}</span><span class="mode-text"><b>${name}</b><small>${sub}</small></span>${mode === id ? `<span class="mode-now">${I.check}</span>` : I.chevR}</a>`;
+  const nd = S.data.drinks.length;
+  return `<div class="drawer-head"><h2>選單</h2><button class="icon-btn" data-act="closeSheet" aria-label="關閉選單">${I.x}</button></div>
+    ${card('travel', '#/countries', '🧭', '旅遊足跡', st.total ? `去過 ${st.visited}・想去 ${st.wish}` : '去過的、想去的地方')}
+    ${card('drink', '#/drinks', '🧋', '手搖評價', nd ? `${nd} 杯・${drinkShops().length} 家店` : '記錄喝過的品項好不好喝')}
+    <a class="drawer-link" href="#/settings" data-act="menuGo">${I.settings}<span>設定與備份</span></a>`;
+}
 function layout(v) {
+  if (/^drinks/.test(v.tab)) S.ui.mode = 'drink';
+  else if (v.tab && v.tab !== 'settings') S.ui.mode = 'travel';
   return `
     <header class="appbar ${v.back ? '' : 'root'}">
       ${v.back ? `<a class="icon-btn" href="${v.back}" data-act="back" data-href="${v.back}" aria-label="返回">${I.back}</a>` : ''}
       <h1 class="appbar-title">${v.title}</h1>
-      <div class="appbar-actions">${v.actions || ''}</div>
+      <div class="appbar-actions">${v.actions || ''}${v.back ? '' : `<button class="icon-btn menu-btn" data-act="openMenu" aria-label="開啟選單" aria-haspopup="dialog">${I.menu}</button>`}</div>
     </header>
     <main class="content ${v.cls || ''} ${v.hideNav ? 'no-nav' : ''}">${v.body}</main>
     ${v.fab || ''}
@@ -1223,6 +1249,12 @@ function route(parts, q) {
     case 'list': return viewList(parts[1]);
     case 'templates': return viewTemplates();
     case 'template': return viewTemplate(parts[1]);
+    case 'drinks': return parts[1] === 'all' ? viewDrinkItems() : viewDrinkShops();
+    case 'drinkshop': return parts[1] ? viewDrinkShop(parts[1]) : viewDrinkShops();
+    case 'drink':
+      if (parts[1] === 'new') return viewDrinkForm(null, q);
+      if (parts[2] === 'edit') return viewDrinkForm(parts[1], q);
+      return viewDrink(parts[1]);
     case 'settings': return viewSettings();
     default: return notFound();
   }
@@ -1277,10 +1309,10 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast.tm);
   toast.tm = setTimeout(() => t.classList.remove('show'), ms);
 }
-function openSheet(html, onDismiss) {
+function openSheet(html, onDismiss, cls = '') {
   closeSheet(true);
   const wrap = document.createElement('div');
-  wrap.className = 'sheet-wrap';
+  wrap.className = `sheet-wrap ${cls}`;
   wrap.innerHTML = `<div class="sheet-backdrop" data-act="closeSheet"></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grip"></div>${html}</div>`;
   document.body.append(wrap);
   document.body.classList.add('no-scroll');
@@ -1651,6 +1683,8 @@ function parseItemText(t) {
 const ACT = {
   back(el) { const h = el.dataset.href; if (prevKey() === h) navBack(); else go(h); },
   closeSheet: () => closeSheet(false),
+  openMenu: () => openSheet(menuHTML(), null, 'side'),
+  menuGo(el) { closeSheet(true); go(el.getAttribute('href')); },
   resolve: el => resolveDialog(el.dataset.v),
   lbClose: () => closeLightbox(),
   lbNav: el => { if (!S.lb) return; S.lb.i = (S.lb.i + Number(el.dataset.d) + S.lb.ids.length) % S.lb.ids.length; showLb(); },
@@ -1671,7 +1705,7 @@ const ACT = {
   },
 
   /* 地點 */
-  viewPhoto: el => { const p = placeById(el.dataset.pid); if (p) openLightbox(p.photos, Math.max(0, p.photos.indexOf(el.dataset.id))); },
+  viewPhoto: el => { const p = placeById(el.dataset.pid) || drinkById(el.dataset.pid); if (p) openLightbox(p.photos, Math.max(0, p.photos.indexOf(el.dataset.id))); },
   markVisited(el) {
     const p = placeById(el.dataset.id);
     if (!p) return;
@@ -2065,7 +2099,7 @@ const ACT = {
   async exportData() {
     toast('正在準備備份檔…');
     const photos = {};
-    for (const id of new Set(S.data.places.flatMap(p => p.photos))) {
+    for (const id of allPhotoIds()) {
       const b = await DB.getPhoto(id);
       if (b) photos[id] = await blobToDataURL(b);
     }
@@ -2083,7 +2117,7 @@ const ACT = {
     toast('備份檔已下載，請妥善保存（金鑰不會包含在備份中）', 4000);
   },
   async clearAll() {
-    if (!(await confirmDialog('所有地點、行李清單、照片都會被刪除，<b>無法復原</b>。建議先匯出備份。', { title: '清除所有資料', ok: '全部刪除', danger: true }))) return;
+    if (!(await confirmDialog('所有地點、行李清單、手搖評價、照片都會被刪除，<b>無法復原</b>。建議先匯出備份。', { title: '清除所有資料', ok: '全部刪除', danger: true }))) return;
     await DB.clearAll();
     photoCache.forEach(u => URL.revokeObjectURL(u));
     photoCache.clear();
@@ -2170,7 +2204,8 @@ const CHG = {
     try { payload = JSON.parse(await file.text()); } catch { toast('讀取失敗：檔案不是正確的 JSON'); return; }
     const d = payload && payload.data;
     if (!payload || payload.app !== 'travel-notebook' || !d || !Array.isArray(d.places)) { toast('這不是旅遊筆記本的備份檔'); return; }
-    const mode = await choiceDialog('匯入備份', `備份檔內有 ${d.places.length} 個地點、${(d.lists || []).length} 份行李清單。要怎麼匯入？`, [
+    const hasDrinks = Array.isArray(d.drinks);   // 舊版備份沒有這個欄位
+    const mode = await choiceDialog('匯入備份', `備份檔內有 ${d.places.length} 個地點、${(d.lists || []).length} 份行李清單${hasDrinks ? `、${d.drinks.length} 杯手搖評價` : ''}。要怎麼匯入？${!hasDrinks && S.data.drinks.length ? '<br>這份備份沒有手搖評價，目前的手搖紀錄會保留。' : ''}`, [
       { v: 'merge', label: '🔀 合併：保留目前資料，加入備份內容', cls: 'primary' },
       { v: 'replace', label: '♻️ 取代：刪除目前資料，完全還原成備份', cls: 'danger' },
     ]);
@@ -2178,7 +2213,9 @@ const CHG = {
     const incoming = normalizeData(d);
     const photos = payload.photos && typeof payload.photos === 'object' ? payload.photos : {};
     if (mode === 'replace') {
-      for (const p of S.data.places) for (const ph of p.photos) await DB.delPhoto(ph).catch(() => {});
+      if (!hasDrinks) incoming.drinks = S.data.drinks;
+      const keep = new Set(hasDrinks ? [] : incoming.drinks.flatMap(x => x.photos));
+      for (const ph of allPhotoIds()) if (!keep.has(ph)) await DB.delPhoto(ph).catch(() => {});
       incoming.settings.googleKey = S.data.settings.googleKey;
       S.data = incoming;
     } else {
@@ -2191,6 +2228,7 @@ const CHG = {
       };
       mergeArr(S.data.places, incoming.places);
       mergeArr(S.data.lists, incoming.lists);
+      mergeArr(S.data.drinks, incoming.drinks);
       for (const t of incoming.templates) if (!tplById(t.id)) S.data.templates.push(t);
     }
     for (const [id, u] of Object.entries(photos)) {
@@ -2275,6 +2313,12 @@ const SUBMIT = {
     else navReplace('#/place/' + p.id);
   },
 };
+
+/* 手搖評價的動作（js/drinks.js） */
+Object.assign(ACT, DRINK_ACT);
+Object.assign(LIVE, DRINK_LIVE);
+Object.assign(CHG, DRINK_CHG);
+Object.assign(SUBMIT, DRINK_SUBMIT);
 
 /* ============================================================
  * 事件委派

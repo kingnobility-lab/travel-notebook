@@ -29,6 +29,8 @@
   --rec-weak: #EFEAFE;
   --star: #F2A900;
   --star-off: #DAD5CA;
+  --tea: #8A5A2E;
+  --tea-weak: #F5EADC;
   --danger: #D33A2C;
   --danger-weak: #FCE9E6;
   --radius: 16px;
@@ -60,6 +62,8 @@
     --rec: #A994FF;
     --rec-weak: #2A2342;
     --star-off: #3A464B;
+    --tea: #D9A871;
+    --tea-weak: #33271A;
     --danger: #F2776B;
     --danger-weak: #3B1E1B;
     --shadow: none;
@@ -295,7 +299,7 @@ h1, h2, h3 { margin: 0; line-height: 1.3; }
 .chip .ic { width: 16px; height: 16px; }
 .chip.on { background: var(--primary-weak); border-color: var(--primary); color: var(--primary); }
 .filters select {
-  flex: none; min-height: 34px; padding: 0 28px 0 12px;
+  flex: none; width: auto; min-height: 34px; padding: 0 28px 0 12px;
   border: 1px solid var(--line); border-radius: 999px;
   background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23889' stroke-width='3'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
   appearance: none; -webkit-appearance: none; font-size: 13.5px; font-weight: 600;
@@ -336,7 +340,7 @@ h1, h2, h3 { margin: 0; line-height: 1.3; }
 /* ---------- 空狀態 ---------- */
 .empty { text-align: center; padding: 48px 20px; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .empty h2 { color: var(--text); font-size: 20px; }
-.empty p { max-width: 380px; margin: 0 0 8px; }
+.empty p { max-width: 380px; margin: 0 0 8px; text-wrap: balance; }
 .empty-icon { font-size: 64px; line-height: 1; margin-bottom: 4px; }
 .empty.small { padding: 28px 12px; font-size: 14px; }
 
@@ -597,7 +601,7 @@ input[type=date] { min-width: 0; }
 .tpl-chip.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 
 /* ---------- 設定 ---------- */
-.mini-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.mini-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .mini-stats div { display: flex; flex-direction: column; align-items: center; padding: 10px 4px; background: var(--card-2); border-radius: 12px; }
 .mini-stats b { font-size: 22px; }
 .mini-stats span { font-size: 12px; color: var(--muted); }
@@ -640,6 +644,54 @@ input[type=date] { min-width: 0; }
 .menu-item.primary { background: var(--primary-weak); border-color: var(--primary); color: var(--primary); }
 .menu-item.danger { color: var(--danger); }
 .menu-item small { color: var(--muted); font-weight: 500; font-size: 13px; }
+
+/* ---------- 右上角選單（側邊抽屜） ---------- */
+.menu-btn { width: 46px; height: 46px; }
+.menu-btn .ic { width: 28px; height: 28px; stroke-width: 2.4; }
+.sheet-wrap.side { align-items: stretch; justify-content: flex-end; }
+.side .sheet {
+  width: min(86vw, 360px); max-width: none; max-height: none; height: 100%;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 16px calc(18px + var(--safe-b));
+  border-radius: 22px 0 0 22px; opacity: 1; transform: translateX(100%); transition: transform .25s cubic-bezier(.2, .8, .2, 1);
+}
+.side.open .sheet { transform: none; }
+.side .sheet-grip { display: none; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; min-height: 56px; margin: 0 -6px 8px 4px; }
+.drawer-head h2 { font-size: 22px; font-weight: 800; }
+.mode-card {
+  display: flex; align-items: center; gap: 14px;
+  min-height: 92px; padding: 14px 16px; margin-bottom: 12px;
+  border: 2px solid var(--line); border-radius: 18px; background: var(--card-2); color: var(--text);
+}
+.mode-card > .ic { color: var(--muted); }
+.mode-card.on { border-color: var(--primary); background: var(--primary-weak); }
+.mode-card.drink.on { border-color: var(--tea); background: var(--tea-weak); }
+.mode-ic { font-size: 42px; line-height: 1; flex: none; }
+.mode-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mode-text b { font-size: 19px; font-weight: 800; }
+.mode-text small { color: var(--muted); font-size: 13px; }
+.mode-now { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
+.mode-card.drink .mode-now { background: var(--tea); }
+.mode-now .ic { width: 16px; height: 16px; stroke-width: 3; }
+.drawer-link { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 12px; margin-top: 4px; border-radius: 12px; color: var(--text); font-weight: 650; font-size: 16px; }
+.drawer-link:hover { background: var(--card-2); }
+.drawer-link .ic { color: var(--muted); width: 22px; height: 22px; }
+
+/* ---------- 手搖評價 ---------- */
+.hero.drink { background: linear-gradient(135deg, #5F3A22 0%, #85552F 50%, #A8713D 85%, #D9A566 150%); box-shadow: 0 10px 30px rgba(95, 58, 34, .25); }
+.hero.drink .hero-stats { margin-top: 16px; }
+.badge.v-good { background: var(--visited-weak); color: var(--visited); }
+.badge.v-ok { background: var(--tea-weak); color: var(--tea); }
+.badge.v-bad { background: var(--danger-weak); color: var(--danger); }
+.badge.v-none { background: var(--card-2); color: var(--muted); border: 1px solid var(--line); }
+.v-bg-good { background: var(--visited-weak); } .v-bg-ok { background: var(--tea-weak); }
+.v-bg-bad { background: var(--danger-weak); } .v-bg-none { background: var(--card-2); }
+.avg { color: var(--star); font-weight: 750; font-size: 13.5px; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick .chip { min-height: 40px; padding: 0 14px; font-size: 14.5px; background: var(--card-2); }
+.pick .chip.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.pick + input { margin-top: 4px; }
+.btn.again { margin-top: 16px; }
 
 /* ---------- 燈箱、提示 ---------- */
 .lightbox { position: fixed; inset: 0; z-index: 200; background: rgba(0, 0, 0, .92); display: grid; place-items: center; }
