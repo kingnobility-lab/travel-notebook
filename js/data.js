@@ -68,7 +68,7 @@ const REGION_SUGGEST = {
 const CATEGORIES = [
   { id: 'attraction', name: '景點', icon: '🏛️' },
   { id: 'food', name: '美食', icon: '🍜' },
-  { id: 'cafe', name: '飲料甜點', icon: '☕' },
+  { id: 'cafe', name: '飲料甜點', icon: '🧋' },
   { id: 'lodging', name: '住宿', icon: '🏨' },
   { id: 'shopping', name: '購物', icon: '🛍️' },
   { id: 'nature', name: '自然景觀', icon: '🏞️' },
