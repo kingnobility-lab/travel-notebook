@@ -609,6 +609,50 @@ function ratingRows(p) {
   });
   return rows;
 }
+/* Google 價位區間，例如「NT$200–400」 */
+function priceRangeText(r) {
+  if (!r || r.lo == null) return '';
+  let f;
+  try { f = new Intl.NumberFormat('zh-TW', { style: 'currency', currency: r.cur, maximumFractionDigits: 0 }); } catch { return ''; }
+  const sym = r.cur === 'TWD' ? 'NT$' : f.formatToParts(0).filter(x => x.type === 'currency').map(x => x.value).join('');
+  const lo = sym + fmtNum(r.lo);
+  return r.hi == null ? `${lo} 以上` : r.hi === r.lo ? lo : `${lo}–${fmtNum(r.hi)}`;
+}
+/* 營業時間：依當地時間算出目前是否營業、今天的時段 */
+const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+function openState(periods, utc, at = Date.now()) {
+  if (!Array.isArray(periods) || !periods.length || utc == null) return null;
+  if (periods.some(x => !x.c)) return { open: true, text: '24 小時營業' };
+  const W = 10080, hm = n => `${String(Math.floor(n % 1440 / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const d = new Date(at + utc * 60000);
+  const now = d.getUTCDay() * 1440 + d.getUTCHours() * 60 + d.getUTCMinutes();
+  let next = null;
+  for (const { o, c } of periods) {
+    const a = o[0] * 1440 + o[1] * 60 + o[2];
+    let b = c[0] * 1440 + c[1] * 60 + c[2];
+    if (b <= a) b += W;                                   // 跨週（週六開到週日凌晨）
+    if ((now >= a && now < b) || (now + W >= a && now + W < b)) return { open: true, text: `營業中 · 到 ${hm(b)}` };
+    const wait = (a - now + W) % W;
+    if (!next || wait < next.wait) next = { wait, a };
+  }
+  const day = Math.floor(next.a / 1440), diff = (day - d.getUTCDay() + 7) % 7;
+  const when = diff === 0 && next.wait < 1440 ? '' : diff === 1 ? '明天 ' : `星期${WEEK[day]} `;
+  return { open: false, text: `休息中 · ${when}${hm(next.a)} 開門` };
+}
+function hoursHTML(g) {
+  if (g.status === 'CLOSED_PERMANENTLY') return '<b class="shut">已永久停業</b>';
+  if (g.status === 'CLOSED_TEMPORARILY') return '<b class="shut">暫停營業</b>';
+  const hours = Array.isArray(g.hours) ? g.hours : [];
+  if (!hours.length) return '';
+  const st = openState(g.periods, g.utc);
+  const local = g.utc == null ? new Date().getDay() : new Date(Date.now() + g.utc * 60000).getUTCDay();
+  const isToday = h => h.startsWith('星期' + WEEK[local]);
+  const today = hours.find(isToday);
+  return `${st ? `<b class="${st.open ? 'open' : 'shut'}">${esc(st.text)}</b>` : ''}
+    ${today ? `<span class="today">今天 ${esc(today.replace(/^星期.\s*[:：]\s*/, ''))}</span>` : ''}
+    <details class="hours"><summary>看整週時間</summary><ul>${hours.map(h => `<li${isToday(h) ? ' class="on"' : ''}>${esc(h)}</li>`).join('')}</ul>
+      <p>Google 上的一般時間，節日可能不同</p></details>`;
+}
 function viewPlace(id) {
   const p = placeById(id);
   if (!p) return notFound();
@@ -623,13 +667,16 @@ function viewPlace(id) {
     : `<div class="place-cover cat-${esc(p.category)}"><span>${cat.icon}</span></div>`;
 
   const lod = p.category === 'lodging' && p.lodging ? p.lodging : null;
+  const range = p.google ? priceRangeText(p.google.priceRange) : '';
+  const hours = p.google ? hoursHTML(p.google) : '';
   const infoRows = [
     p.address && ['地址', `<a href="${esc(mapsUrlOf(p))}" target="_blank" rel="noopener">${esc(p.address)}</a>`],
     lod && lod.price && ['每晚價格', esc(lod.price)],
     lod && lod.platform && ['訂房平台', esc(lod.platform)],
     lod && (lod.checkIn || lod.checkOut) && ['入住／退房', `${fmtDate(lod.checkIn) || '—'} → ${fmtDate(lod.checkOut) || '—'}${daysBetween(lod.checkIn, lod.checkOut) > 1 ? `（${daysBetween(lod.checkIn, lod.checkOut) - 1} 晚）` : ''}`],
     lod && lod.room && ['房型／備註', esc(lod.room)],
-    p.price && ['價位', '$'.repeat(p.price)],
+    (range || p.price) && ['價位', [range && esc(range), p.price && (range ? `<span class="muted">${'$'.repeat(p.price)}</span>` : '$'.repeat(p.price))].filter(Boolean).join('　')],
+    hours && ['營業時間', hours],
     p.google && p.google.phone && ['電話', `<a href="tel:${esc(p.google.phone.replace(/\s/g, ''))}">${esc(p.google.phone)}</a>`],
     p.google && p.google.website && ['官網', `<a href="${esc(normUrl(p.google.website))}" target="_blank" rel="noopener">${esc(p.google.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>`],
   ].filter(Boolean);
@@ -684,7 +731,7 @@ function viewPlace(id) {
             ${r.i != null ? `<button class="icon-btn sm" data-act="delExtRating" data-id="${esc(p.id)}" data-i="${r.i}" aria-label="刪除">${I.x}</button>` : '<span class="icon-btn sm placeholder"></span>'}
           </div>`).join('')}</div>` : '<p class="muted small">還沒有記錄。可以把 Google、Booking、Tripadvisor 等平台的分數記下來比較。</p>'}
         ${key
-          ? `<button class="btn outline block" data-act="fetchGoogle" data-id="${esc(p.id)}">${I.refresh} ${g ? '更新 Google 評分與評論' : '從 Google 帶入評分與評論'}</button>`
+          ? `<button class="btn outline block" data-act="fetchGoogle" data-id="${esc(p.id)}">${I.refresh} ${g ? '更新 Google 資料' : '從 Google 帶入資料'}</button>`
           : '<p class="hint">想在這裡直接顯示 Google 評分與評論？到 <a href="#/settings">設定</a> 填入 Google API 金鑰（選用）。沒有金鑰也可以用下方按鈕直接開啟 Google 評論。</p>'}
       </section>
 
@@ -695,7 +742,6 @@ function viewPlace(id) {
           <span class="g-big">${g.rating ? esc(g.rating) : '—'}</span>
           <div>${starsHTML(Math.round(g.rating || 0))}<div class="muted small">${g.count ? fmtNum(g.count) + ' 則評論' : '尚無評論'}${g.name && g.name !== p.name ? ` · ${esc(g.name)}` : ''}</div></div>
         </div>
-        ${Array.isArray(g.hours) && g.hours.length ? `<details class="hours"><summary>營業時間</summary><ul>${g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : ''}
         ${reviews.map(r => `
           <div class="review">
             <div class="review-head"><b>${r.authorUri ? `<a href="${esc(normUrl(r.authorUri))}" target="_blank" rel="noopener">${esc(r.author)}</a>` : esc(r.author)}</b>${starsHTML(r.rating, 'sm')}<span class="muted small">${esc(r.time)}</span></div>
@@ -1443,7 +1489,7 @@ async function gFetchPlace(id, pred) {
   await withTimeout(place.fetchFields({
     fields: ['id', 'displayName', 'formattedAddress', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI',
       'internationalPhoneNumber', 'location', 'regularOpeningHours', 'reviews',
-      'addressComponents', 'types', 'primaryType', 'priceLevel'],
+      'addressComponents', 'types', 'primaryType', 'priceLevel', 'priceRange', 'utcOffsetMinutes', 'businessStatus'],
   }), 15000);
   const comp = t => (place.addressComponents || []).find(c => (c.types || []).includes(t));
   const text = t => { const c = comp(t); return c ? c.longText || c.shortText || '' : ''; };
@@ -1459,6 +1505,9 @@ async function gFetchPlace(id, pred) {
   return { google: googleSnapshot(place), meta };
 }
 function googleSnapshot(place) {
+  const pr = place.priceRange;
+  const oh = place.regularOpeningHours;
+  const pt = x => (x ? [x.day, x.hour, x.minute] : null);
   return {
     placeId: place.id,
     name: place.displayName || '',
@@ -1470,7 +1519,11 @@ function googleSnapshot(place) {
     phone: place.internationalPhoneNumber || '',
     lat: place.location ? place.location.lat() : null,
     lng: place.location ? place.location.lng() : null,
-    hours: (place.regularOpeningHours && place.regularOpeningHours.weekdayDescriptions) || [],
+    hours: (oh && oh.weekdayDescriptions) || [],
+    periods: ((oh && oh.periods) || []).filter(x => x && x.open).map(x => ({ o: pt(x.open), c: pt(x.close) })),
+    utc: place.utcOffsetMinutes ?? null,
+    status: place.businessStatus || '',
+    priceRange: pr && pr.startPrice ? { cur: pr.startPrice.currencyCode, lo: pr.startPrice.units || 0, hi: pr.endPrice ? pr.endPrice.units || 0 : null } : null,
     reviews: (place.reviews || []).map(r => ({
       author: (r.authorAttribution && r.authorAttribution.displayName) || 'Google 使用者',
       authorUri: (r.authorAttribution && r.authorAttribution.uri) || '',
@@ -1708,9 +1761,10 @@ const ACT = {
       const { google: g, meta } = await gFetchPlace(placeId);
       p.google = g;
       if (!p.address && g.address) p.address = g.address;
+      if (!p.price && meta.price) p.price = meta.price;
       if (!p.district && meta.country === p.country) p.district = pickDistrict(p.country, p.region, meta.comps, g.address);
       touch(p);
-      toast('已帶入 Google 評分與評論');
+      toast('已更新 Google 資料');
     } catch (err) {
       console.error(err);
       toast(googleErrMsg(err), 6000);
