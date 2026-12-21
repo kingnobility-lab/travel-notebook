@@ -31,6 +31,7 @@ const SY = {
   flying: new Map(),   // 已送出、雲端畫面還沒反映的寫入：key → 版本
   ready: false, status: 'off', err: '', pending: false, inflight: 0, lastOk: 0,
   gen: 0, timer: 0, saveTimer: 0, renderTimer: 0, shown: '',
+  nh: new Map(),   // 雲端版本 → 用這版 APP 正規化後的版本（快取）
 };
 
 /* ---------- 小工具 ---------- */
@@ -171,6 +172,15 @@ function onSnap(snap, g) {
 }
 
 /* ---------- 比對本機與雲端 ---------- */
+/* 雲端這筆用這版 APP 正規化後的版本。舊版 APP 不認得新欄位，會在正規化時拿掉；
+ * 只差在這些欄位時當作一致，免得舊版把新版加的欄位蓋掉 */
+function normHash(R) {
+  if (SY.nh.has(R.h)) return SY.nh.get(R.h);
+  let h = null;
+  try { const it = SYNC_NORM[R.k] && SYNC_NORM[R.k]({ ...JSON.parse(R.j), photos: [] }); h = it ? hash53(syncJSON(it)) : null; } catch (e) { /* 壞掉的資料就當作不同 */ }
+  SY.nh.set(R.h, h);
+  return h;
+}
 function reconcile() {
   clearTimeout(SY.timer);
   if (!SY.code || !SY.ready || !S.data) return;
@@ -185,9 +195,9 @@ function reconcile() {
     const lj = L ? syncJSON(L.it) : '';
     const lv = L ? hash53(lj) : null;
     if (!R) { if (L) pushes.push({ k, kind: L.kind, lj, lv, u: L.it.updatedAt }); continue; }
-    if (lv === R.h) {
-      SY.base[k] = lv;
-      if (!R.local && SY.acked[k] !== lv) { SY.acked[k] = lv; ackDirty = true; }
+    if (lv === R.h || (lv !== null && R.h !== null && lv === normHash(R))) {
+      SY.base[k] = R.h;
+      if (!R.local && SY.acked[k] !== R.h) { SY.acked[k] = R.h; ackDirty = true; }
       continue;
     }
     let act;

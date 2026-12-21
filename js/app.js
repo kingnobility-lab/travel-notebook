@@ -192,6 +192,7 @@ function normPlace(p) {
     mapsUrl: normUrl(p.mapsUrl),
     rating: num(p.rating, 0, 5),
     recommend: !!p.recommend,
+    notRec: !p.recommend && !!p.notRec,   // 👎 完全不推薦（跟推薦只能選一個）
     visitDate: String(p.visitDate || ''),
     notes: String(p.notes || ''),
     price: num(p.price, 0, 4),
@@ -280,7 +281,7 @@ function sortPlaces(ps, mode) {
   const a = [...ps];
   switch (mode) {
     case 'name': return a.sort((x, y) => x.name.localeCompare(y.name, 'zh-Hant'));
-    case 'rating': return a.sort((x, y) => (isVisited(y) - isVisited(x)) || (y.rating - x.rating) || (y.recommend - x.recommend) || (y.updatedAt - x.updatedAt));
+    case 'rating': return a.sort((x, y) => (isVisited(y) - isVisited(x)) || (y.rating - x.rating) || (y.recommend - x.recommend) || (x.notRec - y.notRec) || (y.updatedAt - x.updatedAt));
     case 'ext': return a.sort((x, y) => extScore(y) - extScore(x) || (y.updatedAt - x.updatedAt));
     default: return a.sort((x, y) => y.updatedAt - x.updatedAt);
   }
@@ -375,13 +376,17 @@ function placeCard(p, o = {}) {
   const meta = [cat.name, o.hideCountry ? '' : `${c.flag} ${c.name}`, o.hideRegion ? '' : [p.region, p.district].filter(Boolean).join(' ')].filter(Boolean).map(esc).join(' · ');
   const ext = bestExtRating(p);
   const status = isVisited(p)
-    ? `${p.rating ? starsHTML(p.rating, 'sm') : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}`
+    ? `${p.rating ? starsHTML(p.rating, 'sm') : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}${p.notRec ? '<span class="badge bad">👎 完全不推薦</span>' : ''}`
     : '<span class="badge wish">♡ 想去</span>';
   return `<a class="row place-row" href="#/place/${esc(p.id)}">${thumb}
     <span class="row-main"><b>${esc(p.name)}</b><small>${meta}</small>
       <span class="row-sub">${status}${ext ? `<span class="ext-chip">${esc(ext.label)} ★${esc(ext.text)}</span>` : ''}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ''}
     </span>${I.chevR}</a>`;
 }
+/* 推薦：👍 推薦給朋友／👎 完全不推薦，只能選一個，再點一次取消 */
+const recPickHTML = (cur, act) => `<div class="rec-pick" role="group" aria-label="推薦">
+  <button type="button" class="rec-btn yes${cur === 'rec' ? ' on' : ''}" data-act="${act}" data-v="rec" aria-pressed="${cur === 'rec'}">👍 推薦給朋友</button>
+  <button type="button" class="rec-btn no${cur === 'no' ? ' on' : ''}" data-act="${act}" data-v="no" aria-pressed="${cur === 'no'}">👎 完全不推薦</button></div>`;
 const fabHTML = (href, label = '新增地點') => `<a class="fab" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
 const segBtn = (key, val, cur, label, n) => `<button class="seg-btn ${cur === val ? 'on' : ''}" data-act="setFilter" data-k="${key}" data-v="${val}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
 const notFound = () => ({ title: '找不到', back: '#/countries', body: '<div class="empty"><div class="empty-icon">🧐</div><h2>找不到這個頁面</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/countries">回首頁</a></div>' });
@@ -790,6 +795,7 @@ function viewPlace(id) {
         <div class="badges">
           <span class="badge ${visited ? 'visited' : 'wish'}">${visited ? '✓ 已去過' : '♡ 想去・待評'}</span>
           ${visited && p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}
+          ${visited && p.notRec ? '<span class="badge bad">👎 完全不推薦</span>' : ''}
           <span class="badge neutral">${cat.icon} ${cat.name}</span>
         </div>
         <h2 class="place-name">${esc(p.name)}</h2>
@@ -884,7 +890,7 @@ function initForm(id, q) {
       key: location.hash, isNew: true, id: uid(),
       name: '', status: q.status === 'visited' ? 'visited' : 'wishlist', category: CATEGORY_MAP[q.category] ? q.category : 'attraction',
       countryText: countryText(country), region: q.region || '', district: '', address: '', mapsUrl: '',
-      rating: 0, recommend: false, visitDate: '', notes: '', price: 0, tagsText: '',
+      rating: 0, recommend: false, notRec: false, visitDate: '', notes: '', price: 0, tagsText: '',
       extRatings: [], photos: [], google: null,
       lodging: { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
       origPhotos: [], addedPhotos: [],
@@ -1005,7 +1011,7 @@ function viewPlaceForm(id, q) {
         <h3 class="card-title">我的評價</h3>
         <div class="star-input">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= f.rating ? 'on' : ''}" data-act="formSet" data-k="rating" data-v="${i}" aria-label="${i} 星">★</button>`).join('')}
           <span class="rating-text">${RATING_WORDS[f.rating] || '點星星評分'}</span></div>
-        <label class="switch-row"><input type="checkbox" data-bind="recommend" ${f.recommend ? 'checked' : ''}><span class="switch"></span><span>👍 推薦給朋友</span></label>
+        ${recPickHTML(f.recommend ? 'rec' : f.notRec ? 'no' : '', 'formRec')}
         <label class="field"><span>造訪日期</span><input type="date" data-bind="visitDate" value="${esc(f.visitDate)}"></label>
         <label class="field"><span>心得評論</span><textarea data-bind="notes" rows="5" placeholder="好吃嗎？值得去嗎？有什麼小撇步？">${esc(f.notes)}</textarea></label>
       </section>` : `
@@ -1806,10 +1812,10 @@ const ACT = {
   markVisited(el) {
     const p = placeById(el.dataset.id);
     if (!p) return;
-    S.mv = { rating: 0 };
+    S.mv = { rating: 0, rec: '' };
     openSheet(`<h3 class="sheet-title">去過「${esc(p.name)}」了！</h3>
       <div class="star-input" id="mvStars">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-act="mvStar" data-v="${i}" aria-label="${i} 星">★</button>`).join('')}<span class="rating-text">點星星評分</span></div>
-      <label class="switch-row"><input type="checkbox" id="mvRec"><span class="switch"></span><span>👍 推薦給朋友</span></label>
+      <div id="mvRec">${recPickHTML('', 'mvRec')}</div>
       <label class="field"><span>造訪日期</span><input type="date" id="mvDate" value="${localDate()}"></label>
       <label class="field"><span>心得評論</span><textarea id="mvNotes" rows="4" placeholder="好吃嗎？值得去嗎？">${esc(p.notes)}</textarea></label>
       <div class="sheet-actions"><button class="btn ghost" data-act="closeSheet">取消</button><button class="btn primary" data-act="mvSave" data-id="${esc(p.id)}">儲存</button></div>`);
@@ -1820,10 +1826,11 @@ const ACT = {
     $$('#mvStars button').forEach((b, i) => b.classList.toggle('on', i < S.mv.rating));
     $('#mvStars .rating-text').textContent = RATING_WORDS[S.mv.rating] || '點星星評分';
   },
+  mvRec(el) { S.mv.rec = S.mv.rec === el.dataset.v ? '' : el.dataset.v; $('#mvRec').innerHTML = recPickHTML(S.mv.rec, 'mvRec'); },
   mvSave(el) {
     const p = placeById(el.dataset.id);
     if (!p) return;
-    Object.assign(p, { status: 'visited', rating: S.mv.rating, recommend: $('#mvRec').checked, visitDate: $('#mvDate').value, notes: $('#mvNotes').value.trim() });
+    Object.assign(p, { status: 'visited', rating: S.mv.rating, recommend: S.mv.rec === 'rec', notRec: S.mv.rec === 'no', visitDate: $('#mvDate').value, notes: $('#mvNotes').value.trim() });
     touch(p);
     closeSheet(true);
     toast('已移到「去過」🎉');
@@ -1909,7 +1916,10 @@ const ACT = {
     if (!p) return;
     const c = countryInfo(p.country);
     const lines = [`📍 ${p.name}`, `${c.flag} ${c.name}${[p.region, p.district].filter(Boolean).map(x => ' · ' + x).join('')}`];
-    if (isVisited(p) && p.rating) lines.push(`我的評分：${'★'.repeat(p.rating)}${'☆'.repeat(5 - p.rating)}${p.recommend ? '  👍 推薦' : ''}`);
+    if (isVisited(p)) {
+      const r = [p.rating ? `我的評分：${'★'.repeat(p.rating)}${'☆'.repeat(5 - p.rating)}` : '', p.recommend ? '👍 推薦' : p.notRec ? '👎 完全不推薦' : ''].filter(Boolean).join('  ');
+      if (r) lines.push(r);
+    }
     if (p.notes) lines.push('', p.notes);
     lines.push('', mapsUrlOf(p));
     await shareText(p.name, lines.join('\n'));
@@ -1928,6 +1938,12 @@ const ACT = {
   },
 
   /* 表單 */
+  formRec(el) {
+    const f = S.form, cur = f.recommend ? 'rec' : f.notRec ? 'no' : '';
+    const v = cur === el.dataset.v ? '' : el.dataset.v;
+    f.recommend = v === 'rec'; f.notRec = v === 'no';
+    rerender();
+  },
   formSet(el) {
     const k = el.dataset.k;
     let v = el.dataset.v;
@@ -2394,7 +2410,7 @@ const SUBMIT = {
       region: (f.region || '').trim(),
       district: (f.district || '').trim() || (f.isNew ? undefined : ''),   // 新地點沒填時，依地址自動判斷
       address: (f.address || '').trim(), mapsUrl: f.mapsUrl,
-      rating: visited ? f.rating : 0, recommend: visited && f.recommend, visitDate: visited ? f.visitDate : '',
+      rating: visited ? f.rating : 0, recommend: visited && f.recommend, notRec: visited && !f.recommend && !!f.notRec, visitDate: visited ? f.visitDate : '',
       notes: (f.notes || '').trim(), price: f.price,
       tags: (f.tagsText || '').split(/[,，、;；#\s]+/).map(s => s.trim()).filter(Boolean),
       extRatings: f.extRatings.filter(r => (r.rating != null && r.rating !== '') || r.url),

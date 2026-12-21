@@ -755,3 +755,14 @@ button.share-code { cursor: pointer; }
 .no-hours[open] summary::before { transform: rotate(90deg); }
 .no-hours summary .count { margin-left: auto; font-size: 12.5px; font-weight: 600; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; }
 .no-hours-tip { margin: 0 4px 8px; color: var(--muted); font-size: 12.5px; }
+
+/* ---------- 👍 推薦／👎 完全不推薦 ---------- */
+.badge.bad { background: var(--danger-weak); color: var(--danger); }
+.rec-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.rec-btn {
+  min-height: 42px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card-2);
+  color: var(--text); font-size: 14.5px; font-weight: 650; white-space: nowrap;
+}
+.rec-btn.yes.on { background: var(--rec-weak); border-color: var(--rec); color: var(--rec); }
+.rec-btn.no.on { background: var(--danger-weak); border-color: var(--danger); color: var(--danger); }
