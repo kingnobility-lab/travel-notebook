@@ -190,7 +190,7 @@ function normPlace(p) {
       : districtFromAddress(p.country, p.address || (p.google && p.google.address), p.region),
     address: String(p.address || ''),
     mapsUrl: normUrl(p.mapsUrl),
-    rating: num(p.rating, 0, 5),
+    rating: !p.recommend && p.notRec ? 0 : num(p.rating, 0, 5),   // 完全不推薦＝0 星
     recommend: !!p.recommend,
     notRec: !p.recommend && !!p.notRec,   // 👎 完全不推薦（跟推薦只能選一個）
     visitDate: String(p.visitDate || ''),
@@ -888,7 +888,7 @@ function initForm(id, q) {
       countryText: countryText(p.country), tagsText: p.tags.join('、'),
       lodging: p.lodging || { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
       origPhotos: [...p.photos], addedPhotos: [],
-      gQuery: [p.name, p.region].filter(Boolean).join(' '), gResults: null, gSuggest: null, gBusy: false,
+      gQuery: [p.name, p.region].filter(Boolean).join(' '), gResults: null, gSuggest: null, gBusy: false, gNear: null, gStage: '',
     };
   } else {
     const country = q.country != null ? (q.country === '_' ? '' : q.country) : '';
@@ -900,7 +900,7 @@ function initForm(id, q) {
       extRatings: [], photos: [], google: null,
       lodging: { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
       origPhotos: [], addedPhotos: [],
-      gQuery: '', gResults: null, gSuggest: null, gBusy: false,
+      gQuery: '', gResults: null, gSuggest: null, gBusy: false, gNear: null, gStage: '',
     };
   }
   return true;
@@ -915,6 +915,7 @@ function googleBoxHTML(f) {
       <input type="search" id="gQuery" data-bind="gQuery" data-live="gSuggest" value="${esc(f.gQuery)}" placeholder="例：一蘭拉麵 新宿、清水寺" enterkeyhint="search" autocomplete="off" aria-label="搜尋 Google 地點">
       <button class="btn primary" type="submit" ${f.gBusy ? 'disabled' : ''}>${f.gBusy ? '查詢中…' : '搜尋'}</button>
     </form>
+    ${f.isNew ? `<button type="button" class="btn outline sm block g-near-btn" data-act="gNearby" ${f.gBusy ? 'disabled' : ''}>📍 ${f.gStage || '找我附近的景點、餐廳'}</button>` : ''}
     <div id="gList">${gListHTML(f)}</div>
   </section>`;
 }
@@ -933,6 +934,19 @@ function gListHTML(f) {
       <p class="muted small g-tip g-foot"><span>沒找到？按「搜尋」看更多結果</span>${attr}</p>`;
   }
   const rs = f.gResults;
+  if (f.gNear) {
+    const n = f.gNear;
+    const cats = `<div class="chips g-near-cats">${NEAR_CATS.map(c => `<button type="button" class="chip ${n.cat === c.id ? 'on' : ''}" data-act="gNearCat" data-v="${c.id}" ${dis}>${c.icon} ${c.name}</button>`).join('')}</div>`;
+    const head = `<div class="g-near-head"><span>📍 離你 ${fmtDist(NEAR_RADIUS)}內，近的排前面</span><button type="button" data-act="gNearClose">關閉</button></div>`;
+    if (!rs) return head + cats + (f.gBusy ? '<p class="muted small g-tip">搜尋中…</p>' : '');
+    if (!rs.length) return `${head}${cats}<p class="muted small g-tip">附近找不到這類地點，換個分類，或直接輸入名稱搜尋。</p>`;
+    return `${head}${cats}<div class="g-results">${rs.map(r => `
+      <button type="button" class="g-result" data-act="gPick" data-id="${esc(r.id)}" ${dis}>
+        <b>${esc(r.name)}</b><small>${esc(r.address)}</small>
+        <span class="g-result-meta"><span class="g-dist">${fmtDist(r.dist)}</span>${r.rating ? `<span class="g-star">★ ${esc(r.rating)}</span><span>${fmtNum(r.count)} 則評論</span>` : '<span>尚無評分</span>'}${owned(r)}</span>
+      </button>`).join('')}</div>
+      <p class="muted small g-tip g-foot"><span>點一下就自動帶入資料</span>${attr}</p>`;
+  }
   if (rs) {
     if (!rs.length) return '<p class="muted small g-tip">找不到符合的地點，換個關鍵字試試（可以加上城市名稱）。</p>';
     return `<div class="g-results">${rs.map(r => `
@@ -1574,6 +1588,77 @@ async function gSearch(query) {
   }), 15000);
   return places || [];
 }
+/* ---------- 定位：找附近的地點 ---------- */
+const NEAR_RADIUS = 1500;   // 公尺
+const NEAR_FOOD = ['restaurant', 'meal_takeaway', 'food_court'];
+const NEAR_SIGHT = ['tourist_attraction', 'museum', 'park', 'art_gallery', 'amusement_park', 'zoo', 'aquarium', 'historical_landmark', 'national_park', 'hiking_area'];
+/* core：較早就有的類型；新類型如果 Google 不接受，就改用 core 再查一次 */
+const NEAR_CATS = [
+  { id: 'all', icon: '✨', name: '景點餐廳', types: [...NEAR_SIGHT, ...NEAR_FOOD, 'cafe'] },
+  { id: 'food', icon: '🍜', name: '美食', types: NEAR_FOOD },
+  { id: 'sight', icon: '🏛️', name: '景點', types: NEAR_SIGHT },
+  { id: 'drink', icon: '🧋', name: '飲料甜點', types: ['cafe', 'coffee_shop', 'tea_house', 'bakery', 'ice_cream_shop', 'dessert_shop'], core: ['cafe', 'coffee_shop', 'bakery', 'ice_cream_shop'] },
+  { id: 'shop', icon: '🛍️', name: '購物', types: ['shopping_mall', 'department_store', 'market'], core: ['shopping_mall', 'department_store'] },
+  { id: 'stay', icon: '🏨', name: '住宿', types: ['lodging'] },
+];
+const fmtDist = m => m == null ? '' : m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} 公尺` : `${(m / 1000).toFixed(1)} 公里`;
+function distM(a, b) {
+  const R = 6371000, rad = x => x * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function getPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) { reject(Object.assign(new Error('NoGeo'), { geo: 0 })); return; }
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, at: Date.now() }),
+      e => reject(Object.assign(new Error('Geo'), { geo: e.code })),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+}
+function geoErrMsg(e) {
+  return e.geo === 1 ? '沒有定位權限：請到手機的「設定」允許這個網頁（或 APP）使用位置，再試一次'
+    : e.geo === 2 ? '目前抓不到位置，請確認已開啟定位服務，或到室外再試'
+      : e.geo === 3 ? '定位逾時，請再試一次'
+        : '這個瀏覽器不支援定位';
+}
+async function gNearbySearch(center, cat) {
+  await withTimeout(loadGoogleMaps(S.data.settings.googleKey), 15000);
+  const lib = await google.maps.importLibrary('places');
+  const run = types => withTimeout(lib.Place.searchNearby({
+    fields: ['id', 'displayName', 'formattedAddress', 'rating', 'userRatingCount', 'location'],
+    locationRestriction: { center, radius: NEAR_RADIUS },
+    includedTypes: types,
+    maxResultCount: 20,
+    rankPreference: (lib.SearchNearbyRankPreference && lib.SearchNearbyRankPreference.DISTANCE) || 'DISTANCE',
+    language: 'zh-TW',
+  }), 15000);
+  let res;
+  try { res = await run(cat.types); } catch (err) {
+    if (!cat.core || gmapsAuthFailed || /逾時/.test(String(err && err.message))) throw err;
+    console.warn('附近搜尋：改用基本類型再查一次', err);
+    res = await run(cat.core);
+  }
+  return (res.places || []).map(r => {
+    const loc = r.location ? { lat: r.location.lat(), lng: r.location.lng() } : null;
+    return { r, dist: loc ? distM(center, loc) : null };
+  }).sort((a, b) => (a.dist ?? 1e9) - (b.dist ?? 1e9));
+}
+async function runNearby(f) {
+  const cat = NEAR_CATS.find(c => c.id === f.gNear.cat) || NEAR_CATS[0];
+  f.gResults = null;
+  f.gStage = '搜尋附近中…';
+  rerender();
+  const list = await gNearbySearch({ lat: f.gNear.lat, lng: f.gNear.lng }, cat);
+  if (S.form !== f || !f.gNear) return;
+  f.gResults = list.map(({ r, dist }) => ({
+    id: r.id, name: r.displayName || '', address: r.formattedAddress || '',
+    rating: r.rating || null, count: r.userRatingCount || 0, dist,
+    exists: S.data.places.some(p => p.id !== f.id && p.google && p.google.placeId === r.id),
+  }));
+}
+
 /* 打字即時建議（Autocomplete）。同一次「打字→選取」共用一個 session token，
    Google 只收最後取得地點資料的費用，打字過程的建議不另外計費。 */
 const gAC = { token: null, tokenAt: 0, preds: new Map(), seq: 0, timer: 0, lastQ: '', errAt: 0 };
@@ -1829,9 +1914,10 @@ const ACT = {
   mvStar(el) {
     const v = Number(el.dataset.v);
     S.mv.rating = S.mv.rating === v ? 0 : v;
+    if (S.mv.rating && S.mv.rec === 'no') { S.mv.rec = ''; $('#mvRec').innerHTML = recPickHTML('', 'mvRec'); }   // 點了星星就取消完全不推薦
     $('#mvStars').innerHTML = mvStarsInner();
   },
-  mvRec(el) { S.mv.rec = S.mv.rec === el.dataset.v ? '' : el.dataset.v; $('#mvRec').innerHTML = recPickHTML(S.mv.rec, 'mvRec'); $('#mvStars').innerHTML = mvStarsInner(); },
+  mvRec(el) { S.mv.rec = S.mv.rec === el.dataset.v ? '' : el.dataset.v; if (S.mv.rec === 'no') S.mv.rating = 0; $('#mvRec').innerHTML = recPickHTML(S.mv.rec, 'mvRec'); $('#mvStars').innerHTML = mvStarsInner(); },
   mvSave(el) {
     const p = placeById(el.dataset.id);
     if (!p) return;
@@ -1947,6 +2033,7 @@ const ACT = {
     const f = S.form, cur = f.recommend ? 'rec' : f.notRec ? 'no' : '';
     const v = cur === el.dataset.v ? '' : el.dataset.v;
     f.recommend = v === 'rec'; f.notRec = v === 'no';
+    if (f.notRec) f.rating = 0;   // 完全不推薦強制 0 星
     rerender();
   },
   formSet(el) {
@@ -1954,6 +2041,7 @@ const ACT = {
     let v = el.dataset.v;
     if (k === 'rating' || k === 'price') { v = Number(v); if (S.form[k] === v) v = 0; }
     S.form[k] = v;
+    if (k === 'rating' && v) S.form.notRec = false;   // 點了星星就取消完全不推薦
     rerender();
   },
   formAddExt() {
@@ -1981,6 +2069,7 @@ const ACT = {
       applyGoogleToForm(f, g, meta);
       f.gResults = null;
       f.gSuggest = null;
+      f.gNear = null;
       toast('已帶入 Google 資料，確認後按「儲存」', 3500);
     } catch (err) {
       console.error(err);
@@ -1990,6 +2079,45 @@ const ACT = {
     }
   },
   gUnlink() { S.form.google = null; rerender(); },
+  /* 📍 找附近：先定位（一分鐘內定位過就沿用），再查 Google */
+  async gNearby() {
+    const f = S.form;
+    if (!f || f.gBusy) return;
+    gResetSuggest(false);
+    f.gSuggest = null;
+    f.gBusy = true;
+    try {
+      let pos = f.gNear && Date.now() - f.gNear.at < 60000 ? f.gNear : null;
+      if (!pos) {
+        f.gStage = '定位中…';
+        rerender();
+        pos = await getPosition();
+      }
+      if (S.form !== f) return;
+      f.gNear = { ...pos, cat: (f.gNear && f.gNear.cat) || 'all' };
+      await runNearby(f);
+    } catch (err) {
+      console.error(err);
+      if (S.form === f && !f.gResults) f.gNear = null;
+      toast(err && err.geo != null ? geoErrMsg(err) : googleErrMsg(err), 6000);
+    } finally {
+      if (S.form === f) { f.gBusy = false; f.gStage = ''; rerender(); }
+    }
+  },
+  async gNearCat(el) {
+    const f = S.form;
+    if (!f || f.gBusy || !f.gNear || f.gNear.cat === el.dataset.v) return;
+    f.gNear.cat = el.dataset.v;
+    f.gBusy = true;
+    try { await runNearby(f); } catch (err) {
+      console.error(err);
+      toast(googleErrMsg(err), 6000);
+      if (S.form === f && !f.gResults) f.gResults = [];
+    } finally {
+      if (S.form === f) { f.gBusy = false; f.gStage = ''; rerender(); }
+    }
+  },
+  gNearClose() { const f = S.form; if (!f || f.gBusy) return; f.gNear = null; f.gResults = null; rerender(); },
   formDelPhoto(el) {
     const f = S.form;
     const id = el.dataset.id;
@@ -2372,6 +2500,7 @@ const SUBMIT = {
     if (document.activeElement) document.activeElement.blur();
     gResetSuggest(false);
     f.gSuggest = null;
+    f.gNear = null;
     f.gBusy = true;
     rerender();
     try {

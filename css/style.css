@@ -779,3 +779,10 @@ button.share-code { cursor: pointer; }
 .stars.lg.struck::after { height: 3px; margin-top: -1.5px; }
 .star-btns.struck::after { height: 3px; margin-top: -1.5px; }
 .rating-text.bad { color: var(--danger); }
+
+/* ---------- 新增地點：📍 找附近 ---------- */
+.g-near-btn { margin-top: 8px; }
+.g-near-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 2px 6px; color: var(--muted); font-size: 13px; font-weight: 650; }
+.g-near-head button { padding: 2px 4px; border: 0; background: none; color: var(--primary); font-size: 13px; font-weight: 650; }
+.g-near-cats { margin-bottom: 0; }
+.g-dist { color: var(--primary); font-weight: 700; }
