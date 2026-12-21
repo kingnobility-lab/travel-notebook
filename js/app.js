@@ -145,6 +145,7 @@ const S = {
   scroll: {},
   ui: {
     countryQ: '',
+    openDays: [],   // 足跡頁「哪天有開」選的星期（0＝星期日）
     pf: { q: '', status: 'all', cat: 'all', country: 'all', sort: 'recent', rec: false },
     cf: { status: 'all', cat: 'all' },
     cfCode: null,
@@ -377,7 +378,7 @@ function placeCard(p, o = {}) {
     : '<span class="badge wish">♡ 想去</span>';
   return `<a class="row place-row" href="#/place/${esc(p.id)}">${thumb}
     <span class="row-main"><b>${esc(p.name)}</b><small>${meta}</small>
-      <span class="row-sub">${status}${ext ? `<span class="ext-chip">${esc(ext.label)} ★${esc(ext.text)}</span>` : ''}</span>
+      <span class="row-sub">${status}${ext ? `<span class="ext-chip">${esc(ext.label)} ★${esc(ext.text)}</span>` : ''}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ''}
     </span>${I.chevR}</a>`;
 }
 const fabHTML = (href, label = '新增地點') => `<a class="fab" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
@@ -420,12 +421,14 @@ function viewCountries() {
         </div>
       </section>
       <div class="searchbar">${I.search}<input id="countrySearch" data-live="countries" type="search" placeholder="搜尋國家或城市…" value="${esc(S.ui.countryQ)}" autocomplete="off"></div>
+      ${dayFilterHTML()}
       <div id="countryResults">${countryResultsHTML()}</div>`,
     fab: fabHTML('#/place/new'),
   };
 }
 function countryResultsHTML() {
   const q = S.ui.countryQ.trim().toLowerCase();
+  if (S.ui.openDays.length) return openDayResultsHTML(q);
   const groups = {};
   for (const p of S.data.places) (groups[p.country] ||= []).push(p);
   let rows = Object.entries(groups).map(([code, ps]) => ({
@@ -662,6 +665,73 @@ function hoursHTML(g) {
     <details class="hours"><summary>看整週時間</summary><ul>${hours.map(h => `<li${isToday(h) ? ' class="on"' : ''}>${esc(h)}</li>`).join('')}</ul>
       <p>Google 上的一般時間，節日可能不同</p></details>`;
 }
+
+/* ---------- 足跡頁「哪天有開」 ---------- */
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];   // 星期一排最前面
+/* 某天的營業時間文字（Google 的「星期一: 11:00 – 20:00」去掉前綴） */
+function dayHoursText(g, d) {
+  const h = (Array.isArray(g.hours) ? g.hours : []).find(x => x.startsWith('星期' + WEEK[d]));
+  return h ? h.replace(/^星期.\s*[:：]\s*/, '') : '';
+}
+/* 這個地點一週哪幾天有開；沒有營業時間資料就回傳 null（不確定） */
+function openDaysOf(p) {
+  const g = p.google;
+  if (!g) return null;
+  if (g.status === 'CLOSED_PERMANENTLY' || g.status === 'CLOSED_TEMPORARILY') return new Set();
+  const periods = Array.isArray(g.periods) ? g.periods : [];
+  if (periods.length) {
+    if (periods.some(x => !x.c)) return new Set(DAY_ORDER);   // 24 小時營業
+    return new Set(periods.map(x => x.o && x.o[0]).filter(d => d >= 0 && d <= 6));
+  }
+  const days = DAY_ORDER.filter(d => dayHoursText(g, d));
+  if (!days.length) return null;
+  return new Set(days.filter(d => !/休息|公休|closed/i.test(dayHoursText(g, d))));
+}
+const dayName = d => '週' + WEEK[d];
+function dayFilterHTML() {
+  const sel = S.ui.openDays, today = new Date().getDay();
+  return `<div class="day-filter">
+    <div class="day-filter-head"><b>📅 哪天有開</b>${sel.length
+      ? '<button class="day-clear" data-act="clearOpenDays">清除</button>'
+      : '<small>選星期，列出那天有營業的地點</small>'}</div>
+    <div class="day-chips" role="group" aria-label="選擇星期">${DAY_ORDER.map(d => `<button class="day-chip${sel.includes(d) ? ' on' : ''}${d === today ? ' today' : ''}" data-act="toggleOpenDay" data-d="${d}" aria-pressed="${sel.includes(d)}" aria-label="星期${WEEK[d]}${d === today ? '（今天）' : ''}">${WEEK[d]}</button>`).join('')}</div>
+  </div>`;
+}
+function openDayResultsHTML(q) {
+  const days = S.ui.openDays;
+  const names = days.map(dayName);
+  const label = days.length === 7 ? '一週任一天' : names.length > 1 ? `${names.slice(0, -1).join('、')}或${names[names.length - 1]}` : names[0];
+  let ps = S.data.places;
+  if (q) ps = ps.filter(p => { const c = countryInfo(p.country); return [p.name, p.region, p.district, c.name, c.en].some(x => x && String(x).toLowerCase().includes(q)); });
+  const hits = [], unknown = [];
+  for (const p of ps) {
+    const od = openDaysOf(p);
+    if (!od) { unknown.push(p); continue; }
+    const n = days.filter(d => od.has(d)).length;
+    if (n) hits.push({ p, od, n });
+  }
+  /* 卡片下方：只選一天時顯示那天的時間；選好幾天時標出哪幾天有開 */
+  const sub = ({ p, od }) => days.length === 1
+    ? `<span class="od on">${dayName(days[0])} ${esc(dayHoursText(p.google, days[0]) || '有營業')}</span>`
+    : days.map(d => `<span class="od ${od.has(d) ? 'on' : 'off'}">${WEEK[d]}${od.has(d) ? '' : ' 休'}</span>`).join('');
+  const groups = new Map();
+  for (const h of hits) { if (!groups.has(h.p.country)) groups.set(h.p.country, []); groups.get(h.p.country).push(h); }
+  const html = [...groups.entries()]
+    .sort((a, b) => b[1].length - a[1].length || countryInfo(a[0]).name.localeCompare(countryInfo(b[0]).name, 'zh-Hant'))
+    .map(([code, list]) => {
+      const c = countryInfo(code);
+      list.sort((a, b) => b.n - a.n || (a.p.region === '') - (b.p.region === '') || a.p.region.localeCompare(b.p.region, 'zh-Hant') || a.p.name.localeCompare(b.p.name, 'zh-Hant'));
+      return `<section class="group"><h2 class="group-title">${c.flag} ${esc(c.name)}<span class="count">${list.length}</span></h2>
+        <div class="card list">${list.map(h => placeCard(h.p, { hideCountry: true, sub: sub(h) })).join('')}</div></section>`;
+    }).join('');
+  return `<p class="result-count">${label}有開：共 ${hits.length} 個地點${days.length > 1 ? '（標「休」的是那天公休）' : ''}</p>
+    ${html || `<div class="empty small">${q ? '符合搜尋的地點裡，' : ''}沒有${label}確定有開的地點</div>`}
+    ${unknown.length ? `<details class="no-hours"><summary>沒有營業時間資料的地點<span class="count">${unknown.length}</span></summary>
+      <p class="no-hours-tip">營業時間來自 Google。打開地點按「從 Google 帶入資料」就能補上。</p>
+      <div class="card list">${unknown.map(p => placeCard(p)).join('')}</div></details>` : ''}
+    ${hits.length ? '<p class="no-hours-tip">依 Google 上的一般營業時間，國定假日可能不同。</p>' : ''}`;
+}
+
 function viewPlace(id) {
   const p = placeById(id);
   if (!p) return notFound();
@@ -1697,6 +1767,12 @@ const ACT = {
 
   setFilter: el => { setPath(S.ui, el.dataset.k, el.dataset.v); rerender(); },
   togglePfRec: () => { S.ui.pf.rec = !S.ui.pf.rec; rerender(); },
+  toggleOpenDay: el => {
+    const d = Number(el.dataset.d), a = S.ui.openDays;
+    S.ui.openDays = (a.includes(d) ? a.filter(x => x !== d) : [...a, d]).sort((x, y) => DAY_ORDER.indexOf(x) - DAY_ORDER.indexOf(y));
+    rerender();
+  },
+  clearOpenDays: () => { S.ui.openDays = []; rerender(); },
   gotoPlaces: el => {
     S.ui.pf = { q: '', status: el.dataset.status || 'all', cat: 'all', country: el.dataset.country || 'all', sort: el.dataset.rec ? 'rating' : 'recent', rec: !!el.dataset.rec };
     go('#/places');
@@ -2137,7 +2213,7 @@ const ACT = {
 
 /* ---------- 即時輸入 ---------- */
 const LIVE = {
-  countries(el) { S.ui.countryQ = el.value; $('#countryResults').innerHTML = countryResultsHTML(); },
+  countries(el) { S.ui.countryQ = el.value; const r = $('#countryResults'); r.innerHTML = countryResultsHTML(); hydratePhotos(r); },
   places(el) { S.ui.pf.q = el.value; const r = $('#placeResults'); r.innerHTML = placeResultsHTML(); hydratePhotos(r); },
   countryInput(el) {
     const code = resolveCountry(el.value);

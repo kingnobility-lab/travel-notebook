@@ -730,3 +730,28 @@ button.share-code { cursor: pointer; }
 .sync-err.off { background: var(--card-2); color: var(--muted); }
 .sync-card.center { padding-top: 24px; }
 .sync-card.center p { margin: 8px auto; max-width: 420px; text-wrap: balance; }
+
+/* ---------- 足跡頁「哪天有開」 ---------- */
+.day-filter { margin: -2px 0 14px; padding: 10px 12px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.day-filter-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+.day-filter-head small { color: var(--muted); font-size: 12.5px; }
+.day-clear { margin-left: auto; padding: 2px 4px; border: 0; background: none; color: var(--primary); font-size: 13.5px; font-weight: 650; }
+.day-chips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.day-chip {
+  position: relative; min-height: 38px; padding: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card-2);
+  color: var(--text); font-size: 15px; font-weight: 650;
+}
+.day-chip.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.day-chip.today::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--wish); }
+.day-chip.on.today::after { background: var(--on-primary); }
+.od { padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 650; }
+.od.on { background: var(--visited-weak); color: var(--visited); }
+.od.off { background: var(--card-2); color: var(--muted); border: 1px solid var(--line); }
+.no-hours { margin: 4px 0 16px; }
+.no-hours summary { display: flex; align-items: center; gap: 6px; margin: 0 4px 8px; cursor: pointer; list-style: none; color: var(--muted); font-size: 14.5px; font-weight: 700; }
+.no-hours summary::-webkit-details-marker { display: none; }
+.no-hours summary::before { content: '▸'; transition: transform .2s; }
+.no-hours[open] summary::before { transform: rotate(90deg); }
+.no-hours summary .count { margin-left: auto; font-size: 12.5px; font-weight: 600; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; }
+.no-hours-tip { margin: 0 4px 8px; color: var(--muted); font-size: 12.5px; }
