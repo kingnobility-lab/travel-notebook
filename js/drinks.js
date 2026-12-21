@@ -96,7 +96,7 @@ function drinkShopRow(s) {
 }
 const drinkFab = shop => fabHTML(`#/drink/new${shop ? `?shop=${encodeURIComponent(shop)}` : ''}`, '記一杯');
 const drinkEmpty = () => `<div class="empty">
-    <div class="empty-icon">🧋</div>
+    ${art('boba', 'empty-art')}
     <h2>今天喝哪一杯？</h2>
     <p>把喝過的手搖飲記下來：哪家店、什麼品項、甜度冰量、好不好喝。下次點餐就不會再踩雷。</p>
     <a class="btn primary" href="#/drink/new">${I.plus} 記第一杯</a>
@@ -114,7 +114,7 @@ function viewDrinkShops() {
       <section class="hero drink">
         <div class="hero-top">
           <div><div class="hero-label">已喝過 ${drinkShops().length} 家店</div><div class="hero-big">${ds.length}<small> 杯</small></div></div>
-          <div class="hero-globe" aria-hidden="true">🧋</div>
+          ${art('boba', 'hero-art')}
         </div>
         <div class="hero-stats">${stat('good')}${stat('ok')}${stat('bad')}</div>
       </section>
@@ -137,7 +137,7 @@ function viewDrinkShop(shop) {
   if (!ds.length) {
     return {
       title: esc(shop), back: '#/drinks', tab: 'drinks',
-      body: `<div class="empty"><div class="empty-icon">🧋</div><h2>這家店還沒有紀錄</h2>
+      body: `<div class="empty">${art('boba', 'empty-art')}<h2>這家店還沒有紀錄</h2>
         <a class="btn primary" href="#/drink/new?shop=${encodeURIComponent(shop)}">${I.plus} 記一杯</a></div>`,
     };
   }

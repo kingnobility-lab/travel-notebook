@@ -401,7 +401,7 @@ const recPickHTML = (cur, act) => `<div class="rec-pick" role="group" aria-label
 const mvStarsInner = () => starBtnsHTML(S.mv.rating, S.mv.rec === 'no', i => `data-act="mvStar" data-v="${i}"`) + rateTextHTML(S.mv.rating, S.mv.rec === 'no', '點星星評分');
 const fabHTML = (href, label = '新增地點') => `<a class="fab" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
 const segBtn = (key, val, cur, label, n) => `<button class="seg-btn ${cur === val ? 'on' : ''}" data-act="setFilter" data-k="${key}" data-v="${val}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
-const notFound = () => ({ title: '找不到', back: '#/countries', body: '<div class="empty"><div class="empty-icon">🧐</div><h2>找不到這個頁面</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/countries">回首頁</a></div>' });
+const notFound = () => ({ title: '找不到', back: '#/countries', body: '<div class="empty">' + art('compass', 'empty-art') + '<h2>找不到這個頁面</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/countries">回首頁</a></div>' });
 
 /* ============================================================
  * 頁面
@@ -413,7 +413,7 @@ function viewCountries() {
     return {
       title: '我的足跡', tab: 'countries',
       body: `<div class="empty">
-        <div class="empty-icon">🧭</div>
+        ${art('balloon', 'empty-art')}
         <h2>開始記錄你的旅遊足跡</h2>
         <p>把去過、想推薦的地方，和還沒去、想去的口袋名單都存起來，APP 會自動依「洲 → 國家 → 城市 → 區」幫你整理。</p>
         <a class="btn primary" href="#/place/new">${I.plus} 新增第一個地點</a>
@@ -430,7 +430,7 @@ function viewCountries() {
       <section class="hero">
         <div class="hero-top">
           <div><div class="hero-label">已到訪</div><div class="hero-big">${st.countries}<small> 個國家／地區</small></div></div>
-          <div class="hero-globe" aria-hidden="true">🌍</div>
+          ${art('balloon', 'hero-art')}
         </div>
         ${flags ? `<div class="hero-flags">${flags}</div>` : '<div class="hero-flags empty-flags">標記「已去過」的地點後，這裡會出現國旗</div>'}
         <div class="hero-stats">
@@ -606,7 +606,7 @@ function filteredPlaces() {
 }
 function placeResultsHTML() {
   if (!S.data.places.length) {
-    return `<div class="empty"><div class="empty-icon">📍</div><h2>還沒有地點</h2><p>新增你去過或想去的地方吧！</p>
+    return `<div class="empty">${art('pin', 'empty-art')}<h2>還沒有地點</h2><p>新增你去過或想去的地方吧！</p>
       <a class="btn primary" href="#/place/new">${I.plus} 新增地點</a>
       <button class="btn ghost" data-act="loadSample">載入範例資料</button></div>`;
   }
@@ -1116,7 +1116,7 @@ function viewLists() {
       <div class="card list">${ls.map(listRow).join('')}</div>
       <p class="hint center">想調整預設項目？到 <a href="#/templates">範本管理</a> 修改。</p>` : `
       <div class="empty">
-        <div class="empty-icon">🧳</div>
+        ${art('suitcase', 'empty-art')}
         <h2>出發前，一項都不漏</h2>
         <p>從「證件、衣物、盥洗、電子產品、海島、滑雪…」等範本組合出你的行李清單，項目都可以自由編輯。</p>
         <button class="btn primary" data-act="newList">${I.plus} 建立行李清單</button>
@@ -1328,7 +1328,7 @@ function navHTML(tab) {
     : S.ui.mode === 'trip' ? tripNavItems(tab)
     : [['countries', '足跡', I.globe], ['places', '地點', I.pin], ['lists', '行李清單', I.luggage], ['settings', '設定', I.settings]];
   return `<nav class="tabbar" aria-label="主選單">
-    <div class="nav-brand"><span>🧭</span>旅遊筆記本</div>
+    <div class="nav-brand">${art('compass')}旅遊筆記本</div>
     ${items.map(([id, label, ic]) => `<a href="#/${id}" class="tab ${tab === id ? 'active' : ''}" ${tab === id ? 'aria-current="page"' : ''}>${ic}<span>${label}</span></a>`).join('')}
   </nav>`;
 }
@@ -1340,9 +1340,9 @@ function menuHTML() {
     <span class="mode-ic">${icon}</span><span class="mode-text"><b>${name}</b><small>${sub}</small></span>${mode === id ? `<span class="mode-now">${I.check}</span>` : I.chevR}</a>`;
   const nd = S.data.drinks.length;
   return `<div class="drawer-head"><h2>選單</h2><button class="icon-btn" data-act="closeSheet" aria-label="關閉選單">${I.x}</button></div>
-    ${card('travel', '#/countries', '🧭', '旅遊足跡', st.total ? `去過 ${st.visited}・想去 ${st.wish}` : '去過的、想去的地方')}
-    ${card('trip', '#/trips', '✈️', '旅遊手冊', tripMenuSub())}
-    ${card('drink', '#/drinks', '🧋', '手搖評價', nd ? `${nd} 杯・${drinkShops().length} 家店` : '記錄喝過的品項好不好喝')}
+    ${card('travel', '#/countries', art('balloon'), '旅遊足跡', st.total ? `去過 ${st.visited}・想去 ${st.wish}` : '去過的、想去的地方')}
+    ${card('trip', '#/trips', art('plane'), '旅遊手冊', tripMenuSub())}
+    ${card('drink', '#/drinks', art('boba'), '手搖評價', nd ? `${nd} 杯・${drinkShops().length} 家店` : '記錄喝過的品項好不好喝')}
     <a class="drawer-link" href="#/settings" data-act="menuGo">${I.settings}<span>設定與備份</span></a>
     ${SYNC.on ? `<a class="drawer-link" href="#/settings" data-act="menuGo"><span class="drawer-emoji">👥</span><span>共用筆記本</span><span class="sync-state ${syncState().cls}">${syncState().text}</span></a>` : ''}`;
 }

@@ -464,11 +464,11 @@ function syncCardHTML() {
 function viewJoin(raw) {
   const code = normCode(raw);
   const base = { title: '加入共用筆記本', back: '#/settings', tab: 'settings' };
-  if (!SYNC.available) return { ...base, body: '<div class="empty"><div class="empty-icon">☁️</div><h2>共用功能還沒開放</h2><a class="btn primary" href="#/settings">回設定</a></div>' };
-  if (!CODE_RE.test(code)) return { ...base, body: '<div class="empty"><div class="empty-icon">🧐</div><h2>分享碼不太對</h2><p>分享碼是 8 個英文字母或數字，請再確認一次。</p><a class="btn primary" href="#/settings">回設定</a></div>' };
+  if (!SYNC.available) return { ...base, body: '<div class="empty">' + art('cloud', 'empty-art') + '<h2>共用功能還沒開放</h2><a class="btn primary" href="#/settings">回設定</a></div>' };
+  if (!CODE_RE.test(code)) return { ...base, body: '<div class="empty">' + art('compass', 'empty-art') + '<h2>分享碼不太對</h2><p>分享碼是 8 個英文字母或數字，請再確認一次。</p><a class="btn primary" href="#/settings">回設定</a></div>' };
   const same = SY.code === code;
   return { ...base, body: `<section class="card pad sync-card center">
-    <div class="empty-icon">👥</div>
+    ${art('notebook', 'empty-art')}
     <p>${same ? '你已經在共用這本筆記本了' : '有人邀請你一起使用旅遊筆記本'}</p>
     <div class="share-code">${fmtCode(code)}</div>
     ${same ? '<div class="btn-row center"><a class="btn primary" href="#/settings">回設定</a></div>' : `

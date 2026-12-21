@@ -243,7 +243,7 @@ function tripMenuSub() {
 }
 const tripMissing = () => ({
   title: '找不到', back: '#/trips', tab: 'trips',
-  body: `<div class="empty"><div class="empty-icon">🧐</div><h2>找不到這趟旅程</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/trips">回旅遊手冊</a></div>`,
+  body: `<div class="empty">${art('compass', 'empty-art')}<h2>找不到這趟旅程</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/trips">回旅遊手冊</a></div>`,
 });
 const tripPage = (t, sub, extra) => ({
   title: esc(t.name), back: '#/trips', tab: `trip/${t.id}${sub ? '/' + sub : ''}`,
@@ -270,7 +270,7 @@ function viewTrips() {
     return {
       title: '旅遊手冊', tab: 'trips',
       body: `<div class="empty">
-        <div class="empty-icon">✈️</div>
+        ${art('plane', 'empty-art')}
         <h2>把下一趟旅行整理成一本手冊</h2>
         <p>航班住宿、每天的行程、一起記帳、行李準備、想去的打卡地點，通通放在一起，出門帶手機就好。</p>
         <a class="btn primary" href="#/trip/new">${I.plus} 建立旅遊手冊</a>
@@ -286,7 +286,7 @@ function viewTrips() {
     hero = `<a class="hero trip trip-next" href="#/trip/${esc(next.id)}${ph.k === 'now' ? '/days' : ''}">
       <div class="hero-top">
         <div><div class="hero-label">${ph.k === 'now' ? '旅行中' : '下一趟旅行'}</div><div class="hero-big">${big}</div></div>
-        <div class="hero-globe" aria-hidden="true">${c ? c.flag : '✈️'}</div>
+        ${art('suitcase', 'hero-art', c ? c.flag : '')}
       </div>
       <div class="trip-next-name">${esc(next.name)}</div>
       <div class="trip-next-sub">${esc([tripDatesText(next), [next.city, c && c.name].filter(Boolean).join('・')].filter(Boolean).join(' · '))}</div>
@@ -317,7 +317,7 @@ function tripHeroHTML(t) {
         ${where ? `<p>📍 ${esc(where)}</p>` : ''}
         ${t.startDate ? `<p>📅 ${tripDatesText(t)}</p>` : ''}
       </div>
-      <div class="hero-globe" aria-hidden="true">${c ? c.flag : '✈️'}</div>
+      ${art('suitcase', 'hero-art', c ? c.flag : '')}
     </div>
     <div class="trip-facts">
       <div><small>天數</small><b>${days ? `${days} 天${nights ? ` ${nights} 夜` : ''}` : '—'}</b></div>
@@ -438,7 +438,7 @@ function viewTripDays(t) {
   if (ss.some(s => !s.date)) days.push('');
   if (!days.length) {
     return tripPage(t, 'days', {
-      body: `<div class="empty"><div class="empty-icon">🗓️</div><h2>先設定旅行日期</h2>
+      body: `<div class="empty">${art('calendar', 'empty-art')}<h2>先設定旅行日期</h2>
         <p>填好出發和回程日期，就會排出每一天，上方可以左右切換日期。</p>
         <a class="btn primary" href="#/trip/${esc(t.id)}/edit">${I.calendar} 設定日期</a></div>`,
       fab: fabHTML(`#/trip/${esc(t.id)}/stop/new`, '新增行程'),
@@ -491,7 +491,7 @@ function viewTripMoney(t) {
   const memberTip = t.members.length < 2 ? `<p class="hint">👥 在<a href="#/trip/${tid}/edit">旅程資訊</a>填上旅伴名字，記帳時選「誰付款」，就會自動算出誰該給誰多少。</p>` : '';
   if (!sum.es.length) {
     return tripPage(t, 'money', {
-      body: `<div class="empty"><div class="empty-icon">💰</div><h2>一起記帳，回來不用算</h2>
+      body: `<div class="empty">${art('wallet', 'empty-art')}<h2>一起記帳，回來不用算</h2>
         <p>每筆花費記下日期、項目、分類、金額、幣別和誰付款，會自動加總；資料會存起來，旅伴也能一起記。</p>
         <a class="btn primary" href="#/trip/${tid}/exp/new">${I.plus} 記第一筆</a></div>${memberTip}`,
       fab,
@@ -500,8 +500,8 @@ function viewTripMoney(t) {
   const ppl = Math.max(t.people, t.members.length, sum.people.length);
   const homeRate = sum.base !== t.home ? rateOf(t, sum.base) : 0;
   const hero = `<section class="hero trip money-hero">
-    <div class="hero-label">總花費</div>
-    <div class="hero-big">${fmtMoney(sum.total, sum.base, true)}</div>
+    <div class="hero-top"><div><div class="hero-label">總花費</div>
+    <div class="hero-big">${fmtMoney(sum.total, sum.base, true)}</div></div>${art('wallet', 'hero-art')}</div>
     ${homeRate ? `<div class="money-sub">≈ ${fmtMoney(sum.total * homeRate, t.home, true)}</div>` : ''}
     <div class="money-sub">${sum.es.length} 筆${ppl > 1 ? `・平均每人 ${fmtMoney(sum.total / ppl, sum.base, true)}` : ''}</div>
     ${sum.byCur.size > 1 ? `<div class="money-curs">${[...sum.byCur].map(([c, v]) => `<span>${fmtMoney(v, c)}</span>`).join('')}</div>` : ''}
@@ -547,7 +547,7 @@ function viewTripPack(t) {
   if (!l) {
     const others = S.data.lists.length;
     return tripPage(t, 'pack', {
-      body: `<div class="empty"><div class="empty-icon">🧳</div><h2>這趟要帶什麼？</h2>
+      body: `<div class="empty">${art('suitcase', 'empty-art')}<h2>這趟要帶什麼？</h2>
         <p>從範本（證件、衣物、盥洗、電子產品⋯）建立這趟的行李清單，可以新增、編輯、勾選、刪除，共用時旅伴也能一起勾。</p>
         <button class="btn primary" data-act="tripNewList" data-id="${tid}">${I.plus} 建立行李清單</button>
         ${others ? `<button class="btn ghost" data-act="tripLinkList" data-id="${tid}">${I.luggage} 用已經建立的清單</button>` : ''}
@@ -577,7 +577,7 @@ function viewTripSpots(t) {
   const tid = esc(t.id);
   if (!t.country) {
     return tripPage(t, 'spots', {
-      body: `<div class="empty"><div class="empty-icon">📍</div><h2>先設定目的地</h2>
+      body: `<div class="empty">${art('pin', 'empty-art')}<h2>先設定目的地</h2>
         <p>設定國家和城市後，這裡會列出你收藏的想去、去過的地點，可以直接排進行程、到了就打卡。</p>
         <a class="btn primary" href="#/trip/${tid}/edit">${I.edit} 設定目的地</a></div>`,
     });
@@ -607,7 +607,7 @@ function viewTripSpots(t) {
   const sec = (title, list) => (list.length ? `<section class="group"><h2 class="group-title">${title}<span class="count">${list.length}</span></h2><div class="card list">${list.map(row).join('')}</div></section>` : '');
   return tripPage(t, 'spots', {
     body: `${seg}
-      ${ps.length ? `${sec('♡ 想去・還沒打卡', wish)}${sec('✓ 去過・已打卡', been)}` : `<div class="empty small">${scope === 'city' ? esc(t.city) : esc(c.name)}還沒有收藏的地點<br>
+      ${ps.length ? `${sec('♡ 想去・還沒打卡', wish)}${sec('✓ 去過・已打卡', been)}` : `<div class="empty small">${art('camera', 'empty-art')}${scope === 'city' ? esc(t.city) : esc(c.name)}還沒有收藏的地點<br>
         <a class="btn ghost sm" href="${newHref}">${I.plus} 新增想去的地點</a></div>`}
       <p class="hint">💡 這裡是旅遊足跡裡 ${c.flag} ${esc(c.name)}${scope === 'city' ? `・${esc(t.city)}` : ''}的地點。按「行程」排進某一天，到了按「打卡」記下評價。</p>`,
     fab: fabHTML(newHref, '新增地點'),
