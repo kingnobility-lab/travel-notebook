@@ -727,7 +727,7 @@ function openDayResultsHTML(q) {
   return `<p class="result-count">${label}有開：共 ${hits.length} 個地點${days.length > 1 ? '（標「休」的是那天公休）' : ''}</p>
     ${html || `<div class="empty small">${q ? '符合搜尋的地點裡，' : ''}沒有${label}確定有開的地點</div>`}
     ${unknown.length ? `<details class="no-hours"><summary>沒有營業時間資料的地點<span class="count">${unknown.length}</span></summary>
-      <p class="no-hours-tip">營業時間來自 Google。打開地點按「從 Google 帶入資料」就能補上。</p>
+      <p class="no-hours-tip">營業時間來自 Google。打開地點按「從 Google 帶入資料」或「更新 Google 資料」就能補上。</p>
       <div class="card list">${unknown.map(p => placeCard(p)).join('')}</div></details>` : ''}
     ${hits.length ? '<p class="no-hours-tip">依 Google 上的一般營業時間，國定假日可能不同。</p>' : ''}`;
 }
