@@ -15,7 +15,7 @@ service cloud.firestore {
         allow create, update: if isCode(code)
           && key.size() <= 200
           && request.resource.data.keys().hasOnly(['k', 'j', 'u', 'd'])
-          && request.resource.data.k in ['place', 'list', 'drink']
+          && request.resource.data.k in ['place', 'list', 'drink', 'trip', 'stop', 'exp']
           && request.resource.data.j is string
           && request.resource.data.j.size() <= 300000
           && request.resource.data.u is number

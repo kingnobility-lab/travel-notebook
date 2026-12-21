@@ -1,7 +1,8 @@
 'use strict';
 /* ============================================================
  * 共用筆記本：用 Firebase Firestore 雲端同步
- *  - 輸入同一組分享碼的人，共用「地點、行李清單、手搖評價」
+ *  - 輸入同一組分享碼的人，共用「地點、行李清單、旅遊手冊、手搖評價」
+ *    （旅遊手冊的行程、花費一筆一筆分開存，兩個人同時新增不會互相蓋掉）
  *  - 照片、行李清單範本、設定（Google 金鑰）只留在自己的裝置
  *  - 每一筆資料各自同步；兩邊都改了同一筆時，以比較晚修改的為準
  * 雲端結構：books/{分享碼}            → { app, v, createdAt }
@@ -19,8 +20,12 @@ const FIREBASE_CONFIG = {
 };
 const FB_SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
 
-const SYNC_ARR = { place: 'places', list: 'lists', drink: 'drinks' };
-const SYNC_NORM = { place: x => normPlace(x), list: x => normList(x), drink: x => normDrink(x) };
+const SYNC_ARR = { place: 'places', list: 'lists', drink: 'drinks', trip: 'trips', stop: 'stops', exp: 'expenses' };
+const SYNC_NORM = {
+  place: x => normPlace(x), list: x => normList(x), drink: x => normDrink(x),
+  trip: x => normTrip(x), stop: x => normStop(x), exp: x => normExp(x),
+};
+const NEW_KINDS = new Set(['trip', 'stop', 'exp']);   // 要更新雲端規則才能寫入的種類
 const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // 去掉容易看錯的 I、O、0、1
 const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
 const MASS_DELETE = 5;   // 一次要刪掉這麼多筆時，視為本機資料遺失，改從雲端補回
@@ -34,6 +39,8 @@ const SY = {
   nh: new Map(),   // 雲端版本 → 用這版 APP 正規化後的版本（快取）
   echoed: new Set(),   // 這次開啟已經補傳過完整版本的項目（被舊版 APP 拿掉欄位的）
   echoWarned: false,
+  okDel: new Set(),    // 使用者自己刪掉的（例如刪除整趟旅程），不受「一次刪很多筆」的保護限制
+  denied: new Set(),   // 雲端規則還不允許寫入的種類（規則還沒更新）
 };
 /* Google 用量（同一本筆記本的裝置一起計算） */
 const SU = { unsub: null, docs: new Map(), ok: false, err: '', timer: 0, gen: 0, retryAt: 0 };
@@ -139,6 +146,7 @@ async function startSync() {
   SY.remote.clear();
   SY.flying.clear();
   SY.echoed.clear();
+  SY.denied.clear();
   SY.base = { ...SY.acked };
   setSyncStatus('loading');
   try { await loadFB(); } catch (e) {
@@ -212,6 +220,7 @@ function reconcile() {
   for (const k of new Set([...loc.keys(), ...SY.remote.keys()])) {
     if (SY.flying.has(k)) continue;   // 等雲端反映剛送出的版本再比對，免得重複送出或被舊版蓋回
     const L = loc.get(k), R = SY.remote.get(k);
+    if (SY.denied.has(L ? L.kind : R.k)) continue;   // 規則還沒更新：先不送，免得一直被拒絕
     const lj = L ? syncJSON(L.it) : '';
     const lv = L ? hash53(lj) : null;
     if (!R) { if (L) pushes.push({ k, kind: L.kind, lj, lv, u: L.it.updatedAt }); continue; }
@@ -238,11 +247,11 @@ function reconcile() {
     else pulls.push({ k, L, R });
   }
   // 保護：一次要刪很多筆，多半是本機資料不見了，不把刪除傳上去，改從雲端補回
-  const dels = pushes.filter(p => p.lv === null);
+  const dels = pushes.filter(p => p.lv === null && !SY.okDel.has(p.k));
   if (dels.length >= MASS_DELETE) {
     console.warn('共用：略過大量刪除', dels.length);
     for (const p of dels) pulls.push({ k: p.k, L: null, R: SY.remote.get(p.k) });
-    pushes = pushes.filter(p => p.lv !== null);
+    pushes = pushes.filter(p => p.lv !== null || SY.okDel.has(p.k));
   }
   if (pulls.length) applyPulls(pulls);
   for (const p of pushes) writeItem(p);
@@ -256,12 +265,20 @@ function writeItem({ k, kind, lj, lv, u }) {
   SY.inflight++;
   refreshSyncView();
   Promise.resolve().then(() => fs.setDoc(fs.doc(db, 'books', code, 'items', k), data))
-    .then(() => { if (SY.code === code) { SY.acked[k] = lv; saveSyncState(); } })
+    .then(() => { if (SY.code === code) { SY.acked[k] = lv; saveSyncState(); if (lv === null) SY.okDel.delete(k); } })
     .catch(e => {
       console.error(e);
       if (SY.code !== code) return;
       if (SY.flying.get(k) === lv) SY.flying.delete(k);
       if (SY.base[k] === lv) { if (k in SY.acked) SY.base[k] = SY.acked[k]; else delete SY.base[k]; }
+      if (e && e.code === 'permission-denied' && NEW_KINDS.has(kind)) {
+        // 地點等其他資料照常同步，只有旅遊手冊先停下來，等規則更新
+        if (!SY.denied.size) toast('旅遊手冊還沒辦法共用：Firebase 的雲端規則要更新（設定 → 共用筆記本有說明）', 6000);
+        SY.denied.add(kind);
+        SY.shown = '';
+        refreshSyncView();
+        return;
+      }
       setSyncStatus('error', syncErrText(e));
     })
     .finally(() => { if (SY.code === code && SY.flying.get(k) === lv) SY.flying.delete(k); SY.inflight = Math.max(0, SY.inflight - 1); refreshSyncView(); });
@@ -273,7 +290,7 @@ function applyPulls(pulls) {
     const arr = S.data[SYNC_ARR[R.k]];
     const idx = L ? arr.indexOf(L.it) : -1;
     if (R.h === null) {
-      if (idx >= 0) { arr.splice(idx, 1); for (const ph of L.it.photos) DB.delPhoto(ph).catch(() => {}); n++; }
+      if (idx >= 0) { arr.splice(idx, 1); for (const ph of L.it.photos || []) DB.delPhoto(ph).catch(() => {}); n++; }
     } else {
       let obj = null;
       try { obj = JSON.parse(R.j); } catch (e) { console.error(e); }
@@ -411,6 +428,8 @@ const SYNC = {
     await saveSyncState(true);
   },
   retry() { startSync(); },
+  /* 使用者自己刪掉的項目（例如刪除整趟旅程時一起刪的行程、花費）：照常把刪除同步出去 */
+  allowDelete(keys) { for (const k of keys) SY.okDel.add(k); },
 };
 
 /* ---------- 畫面 ---------- */
@@ -420,7 +439,7 @@ function syncCardHTML() {
   if (!SY.code) {
     return `<section class="card pad sync-card">
       <h3 class="card-title">👥 共用筆記本</h3>
-      <p class="muted small">跟另一個人用同一組分享碼，就能一起新增、修改地點、行李清單和手搖評價，兩邊的手機會自動同步。</p>
+      <p class="muted small">跟另一個人用同一組分享碼，就能一起新增、修改地點、行李清單、旅遊手冊（行程、記帳）和手搖評價，兩邊的手機會自動同步。</p>
       <div class="btn-row">
         <button class="btn primary" data-act="syncCreate">建立分享碼</button>
         <button class="btn ghost" data-act="syncJoin">輸入分享碼</button>
@@ -434,9 +453,10 @@ function syncCardHTML() {
     <p class="muted small">請對方在「設定 → 共用筆記本 → 輸入分享碼」輸入這組碼。拿到分享碼的人都能看到、修改共用的資料，請只傳給信任的人。</p>
     ${SY.status === 'error' ? `<p class="sync-err">⚠️ ${esc(SY.err)}</p>` : ''}
     ${SY.status === 'offline' ? '<p class="sync-err off">目前離線，連上網路後會自動同步。</p>' : ''}
+    ${SY.denied.size ? '<p class="sync-err">⚠️ 旅遊手冊還沒辦法共用：Firebase 的 Firestore 規則要更新成新版（專案裡的 firestore.rules），發布後按「重試」。其他資料照常同步。</p>' : ''}
     <div class="btn-row">
       <button class="btn primary" data-act="syncShare">${I.share} 傳給對方</button>
-      ${SY.status === 'error' ? `<button class="btn ghost" data-act="syncRetry">${I.refresh} 重試</button>` : ''}
+      ${SY.status === 'error' || SY.denied.size ? `<button class="btn ghost" data-act="syncRetry">${I.refresh} 重試</button>` : ''}
       <button class="btn ghost" data-act="syncStop">停止共用</button>
     </div>
     ${last ? `<p class="muted small">最後同步：${last}</p>` : ''}${note}</section>`;
@@ -452,14 +472,14 @@ function viewJoin(raw) {
     <p>${same ? '你已經在共用這本筆記本了' : '有人邀請你一起使用旅遊筆記本'}</p>
     <div class="share-code">${fmtCode(code)}</div>
     ${same ? '<div class="btn-row center"><a class="btn primary" href="#/settings">回設定</a></div>' : `
-    <p class="muted small">加入後，你們可以一起新增、修改地點、行李清單和手搖評價。</p>
+    <p class="muted small">加入後，你們可以一起新增、修改地點、行李清單、旅遊手冊和手搖評價。</p>
     <div class="btn-row center"><button class="btn primary" data-act="syncJoinGo" data-code="${code}">加入</button></div>
     <p class="muted small">iPhone 如果已經把 APP 加到主畫面，請改從主畫面打開 APP，在「設定 → 共用筆記本」輸入分享碼（Safari 和主畫面 APP 的資料是分開的）。</p>`}
   </section>` };
 }
 function dataSummary() {
   const d = S.data;
-  return [[d.places.length, '個地點'], [d.lists.length, '份行李清單'], [d.drinks.length, '杯手搖']].filter(x => x[0]).map(x => x.join(' ')).join('、');
+  return [[d.places.length, '個地點'], [d.lists.length, '份行李清單'], [d.trips.length, '本旅遊手冊'], [d.drinks.length, '杯手搖']].filter(x => x[0]).map(x => x.join(' ')).join('、');
 }
 async function joinFlow(code) {
   if (SY.code === code) { toast('已經在共用這本筆記本了'); go('#/settings'); return; }
@@ -468,7 +488,7 @@ async function joinFlow(code) {
   try { ok = await SYNC.exists(code); } catch (e) { console.error(e); toast('無法確認分享碼：' + syncErrText(e), 4000); return; }
   if (!ok) { toast('找不到這組分享碼，請確認有沒有打錯', 4000); return; }
   const sum = dataSummary();
-  const msg = `加入後會跟對方共用地點、行李清單和手搖評價。${sum ? `<br>你手機上的 ${sum}也會加進去，對方看得到。` : ''}${SY.code ? `<br>目前的共用（${fmtCode(SY.code)}）會停止。` : ''}`;
+  const msg = `加入後會跟對方共用地點、行李清單、旅遊手冊和手搖評價。${sum ? `<br>你手機上的 ${sum}也會加進去，對方看得到。` : ''}${SY.code ? `<br>目前的共用（${fmtCode(SY.code)}）會停止。` : ''}`;
   if (!(await confirmDialog(msg, { title: `加入 ${fmtCode(code)}`, ok: '加入' }))) return;
   await SYNC.join(code);
   toast('已加入，正在同步…');

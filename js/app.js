@@ -153,6 +153,9 @@ const S = {
     mode: 'travel',
     drinkQ: '',
     df: { q: '', v: 'all', sort: 'recent' },
+    tripDay: {},        // 旅遊手冊：每趟旅程目前看的是哪一天
+    spotScope: 'city',  // 打卡地點：只看這座城市或整個國家
+    lastPayer: {},      // 記帳：上次選的付款人
     collapsed: {},
     hideDone: false,
     listEdit: null,
@@ -249,6 +252,9 @@ function normalizeData(d) {
     places: (Array.isArray(d.places) ? d.places : []).map(normPlace).filter(Boolean),
     lists: (Array.isArray(d.lists) ? d.lists : []).map(normList).filter(Boolean),
     drinks: (Array.isArray(d.drinks) ? d.drinks : []).map(normDrink).filter(Boolean),
+    trips: (Array.isArray(d.trips) ? d.trips : []).map(normTrip).filter(Boolean),
+    stops: (Array.isArray(d.stops) ? d.stops : []).map(normStop).filter(Boolean),
+    expenses: (Array.isArray(d.expenses) ? d.expenses : []).map(normExp).filter(Boolean),
     templates: Array.isArray(d.templates) ? d.templates.map(normTpl).filter(Boolean) : defaultTemplates(),
     settings: { googleKey: '', lastBackup: 0, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) },
   };
@@ -971,7 +977,7 @@ function discardForm() {
   const f = S.form;
   S.form = null;
   if (!f) return;
-  for (const ph of f.addedPhotos) DB.delPhoto(ph).catch(() => {});
+  for (const ph of f.addedPhotos || []) DB.delPhoto(ph).catch(() => {});
 }
 function extRowHTML(r, i) {
   const pl = PLATFORM_MAP[r.platform] || PLATFORM_MAP.other;
@@ -1250,6 +1256,9 @@ function viewSettings() {
           <div><b>${S.data.drinks.length}</b><span>手搖飲（杯）</span></div>
           <div><b>${drinkShops().length}</b><span>手搖店</span></div>
           <div><b>${allPhotoIds().length}</b><span>照片</span></div>
+          <div><b>${S.data.trips.length}</b><span>旅遊手冊</span></div>
+          <div><b>${S.data.stops.length}</b><span>行程</span></div>
+          <div><b>${S.data.expenses.length}</b><span>記帳（筆）</span></div>
         </div>
       </section>
 
@@ -1316,13 +1325,14 @@ function viewSettings() {
 function navHTML(tab) {
   const items = S.ui.mode === 'drink'
     ? [['drinks', '店家', I.cup], ['drinks/all', '品項', I.list], ['settings', '設定', I.settings]]
+    : S.ui.mode === 'trip' ? tripNavItems(tab)
     : [['countries', '足跡', I.globe], ['places', '地點', I.pin], ['lists', '行李清單', I.luggage], ['settings', '設定', I.settings]];
   return `<nav class="tabbar" aria-label="主選單">
     <div class="nav-brand"><span>🧭</span>旅遊筆記本</div>
     ${items.map(([id, label, ic]) => `<a href="#/${id}" class="tab ${tab === id ? 'active' : ''}" ${tab === id ? 'aria-current="page"' : ''}>${ic}<span>${label}</span></a>`).join('')}
   </nav>`;
 }
-/* 右上角選單：切換「旅遊足跡」與「手搖評價」 */
+/* 右上角選單：切換「旅遊足跡」「旅遊手冊」「手搖評價」 */
 function menuHTML() {
   const st = stats();
   const mode = S.ui.mode;
@@ -1331,13 +1341,16 @@ function menuHTML() {
   const nd = S.data.drinks.length;
   return `<div class="drawer-head"><h2>選單</h2><button class="icon-btn" data-act="closeSheet" aria-label="關閉選單">${I.x}</button></div>
     ${card('travel', '#/countries', '🧭', '旅遊足跡', st.total ? `去過 ${st.visited}・想去 ${st.wish}` : '去過的、想去的地方')}
+    ${card('trip', '#/trips', '✈️', '旅遊手冊', tripMenuSub())}
     ${card('drink', '#/drinks', '🧋', '手搖評價', nd ? `${nd} 杯・${drinkShops().length} 家店` : '記錄喝過的品項好不好喝')}
     <a class="drawer-link" href="#/settings" data-act="menuGo">${I.settings}<span>設定與備份</span></a>
     ${SYNC.on ? `<a class="drawer-link" href="#/settings" data-act="menuGo"><span class="drawer-emoji">👥</span><span>共用筆記本</span><span class="sync-state ${syncState().cls}">${syncState().text}</span></a>` : ''}`;
 }
 function layout(v) {
   if (/^drinks/.test(v.tab)) S.ui.mode = 'drink';
+  else if (/^trip/.test(v.tab)) S.ui.mode = 'trip';
   else if (v.tab && v.tab !== 'settings') S.ui.mode = 'travel';
+  document.body.dataset.mode = S.ui.mode;   // 旅遊手冊用藍色系
   return `
     <header class="appbar ${v.back ? '' : 'root'}">
       ${v.back ? `<a class="icon-btn" href="${v.back}" data-act="back" data-href="${v.back}" aria-label="返回">${I.back}</a>` : ''}
@@ -1373,6 +1386,8 @@ function route(parts, q) {
       if (parts[1] === 'new') return viewDrinkForm(null, q);
       if (parts[2] === 'edit') return viewDrinkForm(parts[1], q);
       return viewDrink(parts[1]);
+    case 'trips': return viewTrips();
+    case 'trip': return routeTrip(parts, q);
     case 'settings': return viewSettings();
     case 'join': return viewJoin(parts[1]);
     default: return notFound();
@@ -2458,7 +2473,7 @@ const ACT = {
   },
   async clearAll() {
     const shared = SYNC.on ? '<br>這支手機會先停止共用，雲端的共用筆記本和對方的資料不受影響。' : '';
-    if (!(await confirmDialog(`這支手機上所有地點、行李清單、手搖評價、照片都會被刪除，<b>無法復原</b>。建議先匯出備份。${shared}`, { title: '清除所有資料', ok: '全部刪除', danger: true }))) return;
+    if (!(await confirmDialog(`這支手機上所有地點、行李清單、旅遊手冊、手搖評價、照片都會被刪除，<b>無法復原</b>。建議先匯出備份。${shared}`, { title: '清除所有資料', ok: '全部刪除', danger: true }))) return;
     if (SYNC.on) await SYNC.stop();
     await DB.clearAll();
     photoCache.forEach(u => URL.revokeObjectURL(u));
@@ -2547,7 +2562,8 @@ const CHG = {
     const d = payload && payload.data;
     if (!payload || payload.app !== 'travel-notebook' || !d || !Array.isArray(d.places)) { toast('這不是旅遊筆記本的備份檔'); return; }
     const hasDrinks = Array.isArray(d.drinks);   // 舊版備份沒有這個欄位
-    const mode = await choiceDialog('匯入備份', `備份檔內有 ${d.places.length} 個地點、${(d.lists || []).length} 份行李清單${hasDrinks ? `、${d.drinks.length} 杯手搖評價` : ''}。要怎麼匯入？${!hasDrinks && S.data.drinks.length ? '<br>這份備份沒有手搖評價，目前的手搖紀錄會保留。' : ''}${SYNC.on ? '<br>目前正在共用，匯入的內容也會同步給對方；共用中只能用「合併」，要完全還原請先停止共用。' : ''}`, [
+    const hasTrips = Array.isArray(d.trips);
+    const mode = await choiceDialog('匯入備份', `備份檔內有 ${d.places.length} 個地點、${(d.lists || []).length} 份行李清單${hasTrips ? `、${d.trips.length} 本旅遊手冊` : ''}${hasDrinks ? `、${d.drinks.length} 杯手搖評價` : ''}。要怎麼匯入？${!hasDrinks && S.data.drinks.length ? '<br>這份備份沒有手搖評價，目前的手搖紀錄會保留。' : ''}${SYNC.on ? '<br>目前正在共用，匯入的內容也會同步給對方；共用中只能用「合併」，要完全還原請先停止共用。' : ''}`, [
       { v: 'merge', label: '🔀 合併：保留目前資料，加入備份內容', cls: 'primary' },
       ...(SYNC.on ? [] : [{ v: 'replace', label: '♻️ 取代：刪除目前資料，完全還原成備份', cls: 'danger' }]),
     ]);
@@ -2556,6 +2572,7 @@ const CHG = {
     const photos = payload.photos && typeof payload.photos === 'object' ? payload.photos : {};
     if (mode === 'replace') {
       if (!hasDrinks) incoming.drinks = S.data.drinks;
+      if (!hasTrips) Object.assign(incoming, { trips: S.data.trips, stops: S.data.stops, expenses: S.data.expenses });
       const keep = new Set(hasDrinks ? [] : incoming.drinks.flatMap(x => x.photos));
       for (const ph of allPhotoIds()) if (!keep.has(ph)) await DB.delPhoto(ph).catch(() => {});
       incoming.settings.googleKey = S.data.settings.googleKey;
@@ -2571,6 +2588,9 @@ const CHG = {
       mergeArr(S.data.places, incoming.places);
       mergeArr(S.data.lists, incoming.lists);
       mergeArr(S.data.drinks, incoming.drinks);
+      mergeArr(S.data.trips, incoming.trips);
+      mergeArr(S.data.stops, incoming.stops);
+      mergeArr(S.data.expenses, incoming.expenses);
       for (const t of incoming.templates) if (!tplById(t.id)) S.data.templates.push(t);
     }
     for (const [id, u] of Object.entries(photos)) {
@@ -2662,6 +2682,11 @@ Object.assign(ACT, DRINK_ACT);
 Object.assign(LIVE, DRINK_LIVE);
 Object.assign(CHG, DRINK_CHG);
 Object.assign(SUBMIT, DRINK_SUBMIT);
+/* 旅遊手冊的動作（js/trips.js） */
+Object.assign(ACT, TRIP_ACT);
+Object.assign(LIVE, TRIP_LIVE);
+Object.assign(CHG, TRIP_CHG);
+Object.assign(SUBMIT, TRIP_SUBMIT);
 /* 共用筆記本的動作（js/sync.js） */
 Object.assign(ACT, SYNC_ACT);
 
