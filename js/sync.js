@@ -35,6 +35,8 @@ const SY = {
   echoed: new Set(),   // 這次開啟已經補傳過完整版本的項目（被舊版 APP 拿掉欄位的）
   echoWarned: false,
 };
+/* Google 用量（同一本筆記本的裝置一起計算） */
+const SU = { unsub: null, docs: new Map(), ok: false, err: '', timer: 0, gen: 0, retryAt: 0 };
 
 /* ---------- 小工具 ---------- */
 const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -148,8 +150,10 @@ async function startSync() {
   SY.unsub = fs.onSnapshot(fs.collection(db, 'books', SY.code, 'items'), { includeMetadataChanges: true },
     snap => onSnap(snap, g),
     err => { if (g !== SY.gen) return; console.error(err); SY.unsub = null; setSyncStatus('error', syncErrText(err)); });
+  startUsage();
 }
 function stopListen() {
+  stopUsage();
   SY.gen++;
   if (SY.unsub) { try { SY.unsub(); } catch (e) { console.error(e); } }
   SY.unsub = null;
@@ -288,9 +292,70 @@ function applyPulls(pulls) {
   softRender();
 }
 
+/* ---------- Google 用量：同一本筆記本的裝置一起計算 ----------
+ * 每台裝置只寫自己那一筆（books/{分享碼}/usage/{裝置代號}），不會互相蓋掉；大家的加起來就是總用量。
+ * 雲端規則還沒更新時讀寫都會被拒絕，這時只算自己這台，不影響地點的同步 */
+function startUsage() {
+  stopUsage();
+  if (!SY.code || !SY.fs) return;
+  const { fs, db, code } = SY;
+  const g = SU.gen;
+  SU.retryAt = Date.now();
+  SU.unsub = fs.onSnapshot(fs.collection(db, 'books', code, 'usage'),
+    snap => {
+      if (g !== SU.gen) return;
+      const first = !SU.ok;
+      SU.ok = true;
+      SU.err = '';
+      SU.docs = new Map(snap.docs.map(d => [d.id, d.data() || {}]));
+      if (first) pushUsage(0);
+      usageChanged();
+    },
+    err => {
+      if (g !== SU.gen) return;
+      console.warn('共用用量：', err && err.code, err);
+      SU.unsub = null;
+      SU.ok = false;
+      SU.err = err && err.code === 'permission-denied' ? 'rules' : 'other';
+      usageChanged();
+    });
+}
+function stopUsage() {
+  SU.gen++;
+  clearTimeout(SU.timer);
+  if (SU.unsub) { try { SU.unsub(); } catch (e) { console.error(e); } }
+  SU.unsub = null;
+  SU.ok = false;
+  SU.err = '';
+  SU.docs = new Map();
+}
+/* 把這台的本月用量寫上去（連續查詢時合併成一次） */
+function pushUsage(delay = 3000) {
+  clearTimeout(SU.timer);
+  if (!SY.code || !SY.fs || !SU.ok) return;
+  const code = SY.code;
+  SU.timer = setTimeout(() => {
+    if (SY.code !== code || !SU.ok) return;
+    const doc = gUsageDoc();
+    if (!doc) return;
+    const { dev, ...data } = doc;
+    const prev = SU.docs.get(dev);
+    if (!prev && !['text', 'near', 'details', 'ac'].some(f => data[f] > 0)) return;   // 還沒用過就不用建
+    SY.fs.setDoc(SY.fs.doc(SY.db, 'books', code, 'usage', dev), data)
+      .catch(e => console.warn('共用用量上傳失敗', e && e.code, e));
+  }, delay);
+}
+function usageChanged() { if (location.hash === '#/settings') softRender(); }
+
 /* ---------- 對外介面 ---------- */
 const SYNC = {
   get on() { return !!SY.code; },
+  /* 共用用量：off（沒共用）、loading、ok、rules（雲端規則還沒更新）、other（暫時讀不到） */
+  get usageState() { return !SY.code ? 'off' : SU.ok ? 'ok' : SU.err || 'loading'; },
+  usageDocs() { return SU.ok ? SU.docs : new Map(); },
+  usagePush() { pushUsage(); },
+  /* 設定頁打開時：之前被拒絕或讀不到，過 30 秒以上就再試一次（例如剛更新完規則） */
+  usageRetry() { if (SY.code && SY.fs && SU.err && Date.now() - SU.retryAt > 30000) startUsage(); },
   get available() { return !!(FIREBASE_CONFIG || SY.fs); },
   get code() { return SY.code; },
   async init() {

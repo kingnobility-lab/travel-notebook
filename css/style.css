@@ -786,3 +786,21 @@ button.share-code { cursor: pointer; }
 .g-near-head button { padding: 2px 4px; border: 0; background: none; color: var(--primary); font-size: 13px; font-weight: 650; }
 .g-near-cats { margin-bottom: 0; }
 .g-dist { color: var(--primary); font-weight: 700; }
+
+/* ---------- 設定：Google 本月用量 ---------- */
+.g-usage { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.g-usage-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.g-usage-head span { color: var(--muted); font-size: 12px; }
+.g-usage-row { margin-bottom: 10px; }
+.g-usage-top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.g-usage-top b { color: var(--primary); white-space: nowrap; }
+.g-usage-bar { height: 6px; margin: 5px 0 3px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.g-usage-bar i { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+.g-usage-row small { color: var(--muted); font-size: 12px; }
+.g-usage-row.low .g-usage-top b { color: #B26B00; }
+.g-usage-row.low .g-usage-bar i { background: #E0A100; }
+.g-usage-row.over .g-usage-top b { color: var(--danger); }
+.g-usage-row.over .g-usage-bar i { background: var(--danger); }
+.g-usage > p { margin: 4px 0 0; }
+.g-low { margin: 8px 2px 0; color: #B26B00; }
+.g-low a { color: inherit; font-weight: 700; }

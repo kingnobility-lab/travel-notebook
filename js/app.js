@@ -916,6 +916,7 @@ function googleBoxHTML(f) {
       <button class="btn primary" type="submit" ${f.gBusy ? 'disabled' : ''}>${f.gBusy ? '查詢中…' : '搜尋'}</button>
     </form>
     ${f.isNew ? `<button type="button" class="btn outline sm block g-near-btn" data-act="gNearby" ${f.gBusy ? 'disabled' : ''}>📍 ${f.gStage || '找我附近的景點、餐廳'}</button>` : ''}
+    ${gLowHTML()}
     <div id="gList">${gListHTML(f)}</div>
   </section>`;
 }
@@ -1233,6 +1234,7 @@ function viewTemplate(id) {
 
 /* ---------- 設定 ---------- */
 function viewSettings() {
+  SYNC.usageRetry();
   const st = stats();
   const key = S.data.settings.googleKey || '';
   const last = S.data.settings.lastBackup;
@@ -1281,6 +1283,7 @@ function viewSettings() {
           <button class="btn primary" data-act="saveGKey">儲存金鑰</button>
           ${key ? '<button class="btn ghost" data-act="clearGKey">移除金鑰</button>' : ''}
         </div>
+        ${key ? gUsageHTML() : ''}
         <details class="help"><summary>如何取得金鑰？</summary>
           <ol>
             <li>到 Google Cloud Console 建立專案並設定帳單（每月有免費額度，個人使用通常不會超過）。</li>
@@ -1586,8 +1589,95 @@ async function gSearch(query) {
     language: 'zh-TW',
     maxResultCount: 5,
   }), 15000);
+  gCount('text');
   return places || [];
 }
+/* ---------- Google 本月用量（這支手機自己算的） ----------
+ * Google 每個計費項目每月各有免費次數，美西時間每月 1 號午夜歸零。
+ * 打字建議：最後有選建議就不收費，沒選的那幾次才算 */
+const GQ = [
+  { id: 'text', icon: '🔍', name: '按「搜尋」', short: '搜尋', free: 1000 },
+  { id: 'near', icon: '📍', name: '找附近', short: '找附近', free: 1000 },
+  { id: 'details', icon: '📥', name: '帶入／更新 Google 資料', short: '帶入資料', free: 1000 },
+  { id: 'ac', icon: '⌨️', name: '打字建議（沒選的才算）', short: '打字建議', free: 10000 },
+];
+const gMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+let GU = null, guTimer = 0;
+async function gUsageLoad() {
+  try { const u = await DB.get('gusage'); if (!GU && u && typeof u === 'object' && u.m) GU = u; } catch (e) { console.error(e); }
+}
+function gUsageSave() { clearTimeout(guTimer); guTimer = setTimeout(() => DB.set('gusage', GU).catch(e => console.error(e)), 300); }
+function gUsage() {
+  const m = gMonth();
+  if (!GU) { GU = { m, since: Date.now(), full: false, dev: uid() }; gUsageSave(); }   // 剛開始計算：這個月之前用的沒算到
+  else if (GU.m !== m) { GU = { m, since: Date.now(), full: true, dev: GU.dev || uid() }; gUsageSave(); }
+  else if (!GU.dev) { GU.dev = uid(); gUsageSave(); }
+  return GU;
+}
+function gCount(kind, n = 1) {
+  if (!n) return;
+  const u = gUsage();
+  u[kind] = Math.max(0, (Number(u[kind]) || 0) + n);
+  gUsageSave();
+  SYNC.usagePush();
+}
+/* 金鑰的指紋（不是金鑰本身）：只把用同一把金鑰的裝置加在一起，因為免費額度跟著金鑰所屬的帳單走 */
+const gKeyHash = () => S.data.settings.googleKey ? hash53('gkey:' + S.data.settings.googleKey) : '';
+/* 要寫到共用筆記本的這台用量 */
+function gUsageDoc() {
+  if (!S.data.settings.googleKey) return null;
+  const u = gUsage();
+  const o = { dev: u.dev, m: u.m, kh: gKeyHash(), since: Number(u.since) || 0, full: !!u.full, u: Date.now() };
+  for (const q of GQ) o[q.id] = Number(u[q.id]) || 0;
+  return o;
+}
+/* 本月用量：自己＋同一個分享碼、用同一把金鑰的其他裝置 */
+function gTotals() {
+  const me = gUsage(), kh = gKeyHash(), st = SYNC.usageState;
+  const sum = {}, mine = {}, starts = me.full ? [] : [me.since];
+  for (const q of GQ) sum[q.id] = mine[q.id] = Number(me[q.id]) || 0;
+  let devs = 1, diffKey = 0;
+  for (const [id, d] of SYNC.usageDocs()) {
+    if (id === me.dev || !d || d.m !== me.m) continue;
+    if (d.kh !== kh) { diffKey++; continue; }
+    devs++;
+    for (const q of GQ) sum[q.id] += Number(d[q.id]) || 0;
+    if (!d.full && d.since) starts.push(d.since);
+  }
+  return { sum, mine, devs, diffKey, st, since: starts.length ? Math.max(...starts) : 0 };
+}
+function gUsageHTML() {
+  const t = gTotals();
+  const shared = t.st === 'ok';
+  const d = t.since ? new Date(t.since) : null;
+  const note = shared
+    ? `同一個分享碼、用同一把金鑰的裝置會一起算（每台都要更新到新版、用過 Google 才會出現）。${t.diffKey ? `另有 ${t.diffKey} 台用不同的金鑰，免費額度分開算，沒有加進來。` : ''}`
+    : t.st === 'rules' ? '⚠️ 要跟共用筆記本的裝置一起算，需要先更新 Firebase 的規則；目前只算這支手機。'
+      : t.st === 'loading' ? '正在讀取共用裝置的用量…目前先顯示這支手機。'
+        : t.st === 'other' ? '暫時讀不到共用裝置的用量，目前只算這支手機。'
+          : '只算這支手機；別的裝置也用同一把金鑰的話要加起來。';
+  return `<div class="g-usage">
+    <div class="g-usage-head"><b>📈 本月免費額度</b><span>${shared ? `共用 ${t.devs} 台合計` : '這支手機'}</span></div>
+    ${GQ.map(q => {
+      const used = t.sum[q.id], left = q.free - used;
+      return `<div class="g-usage-row ${left <= 0 ? 'over' : left <= q.free / 10 ? 'low' : ''}">
+        <div class="g-usage-top"><span>${q.icon} ${q.name}</span><b>${left > 0 ? `剩 ${fmtNum(left)} 次` : `超過 ${fmtNum(-left)} 次`}</b></div>
+        <div class="g-usage-bar"><i style="width:${Math.min(100, used / q.free * 100).toFixed(1)}%"></i></div>
+        <small>已用 ${fmtNum(used)}${t.devs > 1 ? `（這支 ${fmtNum(t.mine[q.id])}）` : ''}／免費 ${fmtNum(q.free)}</small>
+      </div>`;
+    }).join('')}
+    <p class="muted small">${note}</p>
+    <p class="muted small">${d ? `從 ${d.getMonth() + 1}/${d.getDate()} 開始計算，之前用的沒算到。` : ''}每月 1 號台灣時間下午 3～4 點歸零。最準的數字在 Google Cloud 主控台的「Google Maps Platform → 指標」。</p>
+  </div>`;
+}
+/* 搜尋框上的提醒：免費次數剩不到一成時才出現 */
+function gLowHTML() {
+  const { sum } = gTotals();
+  const low = GQ.filter(q => q.free - sum[q.id] <= q.free / 10);
+  if (!low.length) return '';
+  return `<p class="g-low small">⚠️ 本月免費次數快用完：${low.map(q => `${q.short}剩 ${fmtNum(Math.max(0, q.free - sum[q.id]))} 次`).join('、')}（<a href="#/settings">看用量</a>）</p>`;
+}
+
 /* ---------- 定位：找附近的地點 ---------- */
 const NEAR_RADIUS = 1500;   // 公尺
 const NEAR_FOOD = ['restaurant', 'meal_takeaway', 'food_court'];
@@ -1633,7 +1723,7 @@ async function gNearbySearch(center, cat) {
     maxResultCount: 20,
     rankPreference: (lib.SearchNearbyRankPreference && lib.SearchNearbyRankPreference.DISTANCE) || 'DISTANCE',
     language: 'zh-TW',
-  }), 15000);
+  }), 15000).then(r => { gCount('near'); return r; });
   let res;
   try { res = await run(cat.types); } catch (err) {
     if (!cat.core || gmapsAuthFailed || /逾時/.test(String(err && err.message))) throw err;
@@ -1661,7 +1751,7 @@ async function runNearby(f) {
 
 /* 打字即時建議（Autocomplete）。同一次「打字→選取」共用一個 session token，
    Google 只收最後取得地點資料的費用，打字過程的建議不另外計費。 */
-const gAC = { token: null, tokenAt: 0, preds: new Map(), seq: 0, timer: 0, lastQ: '', errAt: 0 };
+const gAC = { token: null, tokenAt: 0, n: 0, preds: new Map(), seq: 0, timer: 0, lastQ: '', errAt: 0 };
 function gResetSuggest(newSession) {
   clearTimeout(gAC.timer);
   gAC.seq++;
@@ -1672,10 +1762,12 @@ function gResetSuggest(newSession) {
 async function gAutocomplete(input) {
   await withTimeout(loadGoogleMaps(S.data.settings.googleKey), 15000);
   const { AutocompleteSuggestion, AutocompleteSessionToken } = await google.maps.importLibrary('places');
-  if (!gAC.token || Date.now() - gAC.tokenAt > 150000) { gAC.token = new AutocompleteSessionToken(); gAC.tokenAt = Date.now(); }
+  if (!gAC.token || Date.now() - gAC.tokenAt > 150000) { gAC.token = new AutocompleteSessionToken(); gAC.tokenAt = Date.now(); gAC.n = 0; }
   const { suggestions } = await withTimeout(AutocompleteSuggestion.fetchAutocompleteSuggestions({
     input, sessionToken: gAC.token, language: 'zh-TW',
   }), 10000);
+  gCount('ac');   // 先算進去；最後有選建議的話，這次的打字建議免費，再扣回來
+  gAC.n++;
   return (suggestions || []).map(s => s.placePrediction).filter(p => p && p.placeId);
 }
 const ftext = t => (t && (t.text || String(t))) || '';
@@ -1710,6 +1802,8 @@ async function gFetchPlace(id, pred) {
       'internationalPhoneNumber', 'location', 'regularOpeningHours', 'reviews',
       'addressComponents', 'types', 'primaryType', 'priceLevel', 'priceRange', 'utcOffsetMinutes', 'businessStatus'],
   }), 15000);
+  gCount('details');
+  if (pred) { gCount('ac', -gAC.n); gAC.n = 0; }   // 選了建議：這一輪的打字建議不收費
   const comp = t => (place.addressComponents || []).find(c => (c.types || []).includes(t));
   const text = t => { const c = comp(t); return c ? c.longText || c.shortText || '' : ''; };
   const cc = comp('country');
@@ -2629,6 +2723,7 @@ async function init() {
   dl.innerHTML = COUNTRIES.map(c => `<option value="${esc(c.name)}">${esc(c.en)}</option>`).join('');
   document.body.append(dl);
 
+  await gUsageLoad();
   if (!location.hash) history.replaceState(null, '', '#/countries');
   window.addEventListener('hashchange', render);
   render();

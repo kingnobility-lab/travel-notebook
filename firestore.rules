@@ -21,6 +21,17 @@ service cloud.firestore {
           && request.resource.data.u is number
           && request.resource.data.d is bool;
       }
+      // Google 用量：每台裝置只寫自己那一筆，大家的加起來就是共用的總用量
+      match /usage/{dev} {
+        allow read: if isCode(code);
+        allow create, update: if isCode(code)
+          && dev.matches('^[a-z0-9]{6,32}$')
+          && request.resource.data.keys().hasOnly(['m', 'kh', 'since', 'full', 'u', 'text', 'near', 'details', 'ac'])
+          && request.resource.data.m is string && request.resource.data.m.size() <= 10
+          && request.resource.data.kh is string && request.resource.data.kh.size() <= 20
+          && request.resource.data.text is number && request.resource.data.near is number
+          && request.resource.data.details is number && request.resource.data.ac is number;
+      }
     }
   }
 }
