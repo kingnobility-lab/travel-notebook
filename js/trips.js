@@ -16,19 +16,19 @@ const TI = {
 
 /* ---------- 選項 ---------- */
 const TRANSPORTS = [
-  { id: 'walk', icon: '🚶', name: '步行' },
-  { id: 'metro', icon: '🚇', name: '地鐵' },
-  { id: 'bus', icon: '🚌', name: '巴士' },
-  { id: 'taxi', icon: '🚕', name: '計程車' },
-  { id: 'train', icon: '🚆', name: '火車' },
-  { id: 'hsr', icon: '🚄', name: '高鐵／新幹線' },
-  { id: 'car', icon: '🚗', name: '開車' },
-  { id: 'plane', icon: '✈️', name: '飛機' },
-  { id: 'boat', icon: '⛴️', name: '船' },
-  { id: 'bike', icon: '🚲', name: '單車' },
+  { id: 'walk', ic: 'walk', icon: '🚶', name: '步行' },
+  { id: 'metro', ic: 'metro', icon: '🚇', name: '地鐵' },
+  { id: 'bus', ic: 'bus', icon: '🚌', name: '巴士' },
+  { id: 'taxi', ic: 'taxi', icon: '🚕', name: '計程車' },
+  { id: 'train', ic: 'train', icon: '🚆', name: '火車' },
+  { id: 'hsr', ic: 'hsr', icon: '🚄', name: '高鐵／新幹線' },
+  { id: 'car', ic: 'car', icon: '🚗', name: '開車' },
+  { id: 'plane', ic: 'plane', icon: '✈️', name: '飛機' },
+  { id: 'boat', ic: 'boat', icon: '⛴️', name: '船' },
+  { id: 'bike', ic: 'bike', icon: '🚲', name: '單車' },
 ];
 const TRANSPORT_MAP = Object.fromEntries(TRANSPORTS.map(t => [t.id, t]));
-const transportOf = v => TRANSPORT_MAP[v] || { id: v, icon: '➡️', name: v };
+const transportOf = v => TRANSPORT_MAP[v] || { id: v, ic: 'arrow', icon: '➡️', name: v };
 const EXP_CATS = [
   { id: 'food', ic: 'food', icon: '🍜', name: '餐飲' },
   { id: 'stay', ic: 'lodging', icon: '🏨', name: '住宿' },
@@ -39,10 +39,10 @@ const EXP_CATS = [
   { id: 'other', ic: 'coins', icon: '💸', name: '其他' },
 ];
 const EXP_CAT_MAP = Object.fromEntries(EXP_CATS.map(c => [c.id, c]));
-const expCatOf = c => EXP_CAT_MAP[c] || { id: c, icon: '🏷️', name: c };   // 自行輸入的分類
+const expCatOf = c => EXP_CAT_MAP[c] || { id: c, ic: 'tag', icon: '🏷️', name: c };   // 自行輸入的分類
 const STAY_MINS = [30, 60, 90, 120, 180, 240];
 const fmtMins = m => (m < 60 ? `${m} 分鐘` : `${Number.isInteger(m / 60) ? m / 60 : (m / 60).toFixed(1)} 小時`);
-const DIRS = { go: { name: '去程', icon: '🛫' }, back: { name: '回程', icon: '🛬' }, mid: { name: '轉機・其他', icon: '🔁' } };
+const DIRS = { go: { name: '去程', ic: 'takeoff', icon: '🛫' }, back: { name: '回程', ic: 'landing', icon: '🛬' }, mid: { name: '轉機・其他', ic: 'cycle', icon: '🔁' } };
 
 /* 幣別：代碼、符號、名稱 */
 const CURRENCIES = [
@@ -257,7 +257,7 @@ function tripRow(t) {
   const meta = [[t.city, c && c.name].filter(Boolean).join('・'), tripDatesText(t), days && `${days} 天`].filter(Boolean).join(' · ');
   const ns = stopsOf(t.id).length;
   return `<a class="row" href="#/trip/${esc(t.id)}${ph.k === 'now' ? '/days' : ''}">
-    <span class="flag-lg">${c ? c.flag : '✈️'}</span>
+    <span class="flag-lg">${c ? c.flag : icon('plane')}</span>
     <span class="row-main"><b>${esc(t.name)}</b><small>${esc(meta || '還沒設定目的地和日期')}</small>
       <span class="row-sub"><span class="pill trip-${ph.k}">${ph.text}</span>${ns ? `<span class="muted small">${ns} 個行程</span>` : ''}</span></span>${I.chevR}</a>`;
 }
@@ -265,7 +265,7 @@ function tripRow(t) {
 /* ---------- 旅遊手冊首頁 ---------- */
 function viewTrips() {
   const ts = sortTrips(S.data.trips);
-  const tip = SYNC.on ? '' : '<p class="hint">👥 想跟旅伴一起編輯？到「<a href="#/settings">設定 → 共用筆記本</a>」建立分享碼傳給對方，行程、記帳、行李清單就會同步。</p>';
+  const tip = SYNC.on ? '' : '<p class="hint">' + icon('people') + ' 想跟旅伴一起編輯？到「<a href="#/settings">設定 → 共用筆記本</a>」建立分享碼傳給對方，行程、記帳、行李清單就會同步。</p>';
   if (!ts.length) {
     return {
       title: '旅遊手冊', tab: 'trips',
@@ -314,8 +314,8 @@ function tripHeroHTML(t) {
       <div class="trip-head-text">
         <div class="hero-label">${ph.text}</div>
         <h2 class="trip-title">${esc(t.name)}</h2>
-        ${where ? `<p>📍 ${esc(where)}</p>` : ''}
-        ${t.startDate ? `<p>📅 ${tripDatesText(t)}</p>` : ''}
+        ${where ? `<p>${icon('pin')} ${esc(where)}</p>` : ''}
+        ${t.startDate ? `<p>${icon('calendar')} ${tripDatesText(t)}</p>` : ''}
       </div>
       ${art('suitcase', 'hero-art', c ? c.flag : '')}
     </div>
@@ -331,7 +331,7 @@ function flightCard(t, f) {
   const plus = f.arrDate && f.date && f.arrDate > f.date ? daysBetween(f.date, f.arrDate) - 1 : 0;
   const meta = [['航廈', f.terminal], ['座位', f.seat], ['訂位代號', f.ref]].filter(([, v]) => v);
   return `<a class="card flight" href="#/trip/${esc(t.id)}/flight/${esc(f.id)}">
-    <div class="flight-top"><span class="badge dir-${f.dir}">${DIRS[f.dir].icon} ${DIRS[f.dir].name}</span>
+    <div class="flight-top"><span class="badge dir-${f.dir}">${iconOf(DIRS[f.dir])} ${DIRS[f.dir].name}</span>
       ${f.date ? `<span class="muted">${fmtDate(f.date)}${wk(f.date)}</span>` : ''}
       <span class="flight-no">${esc([f.no, f.airline].filter(Boolean).join(' · '))}</span></div>
     <div class="flight-main">
@@ -349,7 +349,7 @@ function stayCard(t, s) {
   const side = (label, d, tm) => `<div><small>${label}</small><b>${d ? fmtDay(d) : '—'}</b>${tm ? `<span>${tm}</span>` : ''}</div>`;
   return `<div class="card stay">
     <a class="stay-main" href="#/trip/${esc(t.id)}/stay/${esc(s.id)}">
-      <div class="stay-head"><span class="stay-ic">🏨</span><span class="row-main"><b>${esc(s.name)}</b>${s.address ? `<small>${esc(s.address)}</small>` : ''}</span>${n ? `<span class="badge neutral">${n} 晚</span>` : ''}</div>
+      <div class="stay-head"><span class="stay-ic">${icon('lodging')}</span><span class="row-main"><b>${esc(s.name)}</b>${s.address ? `<small>${esc(s.address)}</small>` : ''}</span>${n ? `<span class="badge neutral">${n} 晚</span>` : ''}</div>
       <div class="stay-dates">${side('Check-in', s.checkIn, s.inTime)}<span class="stay-arrow">→</span>${side('Check-out', s.checkOut, s.outTime)}</div>
       ${meta.length ? `<div class="flight-meta">${meta.map(([k, v]) => `<span>${k} <b>${esc(v)}</b></span>`).join('')}</div>` : ''}
       ${s.notes ? `<p class="notes small">${esc(s.notes)}</p>` : ''}
@@ -367,14 +367,14 @@ function viewTripInfo(t) {
   const head = (title, n, href) => `<h2 class="group-title">${title}${n ? ` <span class="n">${n}</span>` : ''}<a class="group-add" href="${href}">${I.plus} 新增</a></h2>`;
   return tripPage(t, '', {
     body: `${tripHeroHTML(t)}
-      <section class="group">${head('✈️ 航班', fl.length, `#/trip/${esc(t.id)}/flight/new`)}
+      <section class="group">${head(icon('plane') + ' 航班', fl.length, `#/trip/${esc(t.id)}/flight/new`)}
         ${fl.length ? fl.map(f => flightCard(t, f)).join('') : `<a class="add-card" href="#/trip/${esc(t.id)}/flight/new">${TI.plane} 新增去程、回程航班</a>`}
       </section>
-      <section class="group">${head('🏨 住宿', st.length, `#/trip/${esc(t.id)}/stay/new`)}
-        ${st.length ? st.map(s => stayCard(t, s)).join('') : `<a class="add-card" href="#/trip/${esc(t.id)}/stay/new">🏨 新增飯店、check in／check out 時間</a>`}
+      <section class="group">${head(icon('lodging') + ' 住宿', st.length, `#/trip/${esc(t.id)}/stay/new`)}
+        ${st.length ? st.map(s => stayCard(t, s)).join('') : `<a class="add-card" href="#/trip/${esc(t.id)}/stay/new">${icon('lodging')} 新增飯店、check in／check out 時間</a>`}
       </section>
       <section class="group">
-        <h2 class="group-title">📝 其他旅遊資訊<a class="group-add" href="#/trip/${esc(t.id)}/edit">${I.edit} 編輯</a></h2>
+        <h2 class="group-title">${icon('note')} 其他旅遊資訊<a class="group-add" href="#/trip/${esc(t.id)}/edit">${I.edit} 編輯</a></h2>
         <div class="card pad">${t.info ? `<p class="notes trip-info">${linkify(t.info)}</p>` : '<p class="muted small">簽證、網卡、交通票券、緊急聯絡電話、注意事項⋯都可以記在這裡，網址會變成可以點的連結。</p>'}</div>
       </section>`,
   });
@@ -401,8 +401,8 @@ function entryHTML(t, e) {
     const st = e.st;
     const end = addMins(st.time, st.mins);
     const tr = st.transport ? transportOf(st.transport) : null;
-    const meta = [st.mins ? `⏱ 停留 ${fmtMins(st.mins)}` : '', st.address ? `📍 ${esc(st.address)}` : ''].filter(Boolean);
-    return `${tr ? `<div class="tl-item tl-move"><span></span><span class="tl-rail"></span><span class="tl-move-text">${tr.icon} ${esc(tr.name)}</span></div>` : ''}
+    const meta = [st.mins ? `${icon('clock')} 停留 ${fmtMins(st.mins)}` : '', st.address ? `${icon('pin')} ${esc(st.address)}` : ''].filter(Boolean);
+    return `${tr ? `<div class="tl-item tl-move"><span></span><span class="tl-rail"></span><span class="tl-move-text">${iconOf(tr)} ${esc(tr.name)}</span></div>` : ''}
     <div class="tl-item ${st.done ? 'done' : ''}">
       <div class="tl-time">${st.time}${end ? `<small>${end}</small>` : ''}</div>
       <div class="tl-rail"><button class="tl-dot" data-act="stopDone" data-id="${esc(st.id)}" aria-pressed="${st.done}" aria-label="${st.done ? '取消打卡' : '打卡：去過了'}">${I.check}</button></div>
@@ -422,13 +422,13 @@ function entryHTML(t, e) {
     const f = e.f;
     const route = [f.from, f.to].filter(Boolean).map(esc).join(' → ');
     return e.type === 'flight'
-      ? fixed('✈️', `${DIRS[f.dir].name}航班 ${esc(f.no)}`, [route, f.arr ? `${f.arr} 抵達` : ''].filter(Boolean).join('，'), `#/trip/${tid}/flight/${esc(f.id)}`)
-      : fixed('🛬', `抵達 ${esc(f.to || '')}`, `${esc(f.no)} 航班`, `#/trip/${tid}/flight/${esc(f.id)}`);
+      ? fixed(icon('plane'), `${DIRS[f.dir].name}航班 ${esc(f.no)}`, [route, f.arr ? `${f.arr} 抵達` : ''].filter(Boolean).join('，'), `#/trip/${tid}/flight/${esc(f.id)}`)
+      : fixed(icon('landing'), `抵達 ${esc(f.to || '')}`, `${esc(f.no)} 航班`, `#/trip/${tid}/flight/${esc(f.id)}`);
   }
   const s = e.s;
   return e.type === 'in'
-    ? fixed('🏨', `Check-in ${esc(s.name)}`, s.address ? `📍 ${esc(s.address)}` : '', `#/trip/${tid}/stay/${esc(s.id)}`)
-    : fixed('🧳', `Check-out ${esc(s.name)}`, '', `#/trip/${tid}/stay/${esc(s.id)}`);
+    ? fixed(icon('lodging'), `Check-in ${esc(s.name)}`, s.address ? `${icon('pin')} ${esc(s.address)}` : '', `#/trip/${tid}/stay/${esc(s.id)}`)
+    : fixed(icon('luggage'), `Check-out ${esc(s.name)}`, '', `#/trip/${tid}/stay/${esc(s.id)}`);
 }
 function viewTripDays(t) {
   const base = tripDates(t);
@@ -468,8 +468,8 @@ function viewTripDays(t) {
   return tripPage(t, 'days', {
     body: `${strip}${head}
       ${entries.length ? `<div class="tl">${entries.map(e => entryHTML(t, e)).join('')}</div>` : `<div class="empty small">這天還沒有安排<br><a class="btn ghost sm" href="${addHref}">${I.plus} 新增行程</a></div>`}
-      ${tonight.map(s => `<a class="tonight" href="#/trip/${esc(t.id)}">🌙 今晚住 <b>${esc(s.name)}</b>${I.chevR}</a>`).join('')}
-      ${t.country ? `<p class="hint">💡 在「打卡地點」可以把收藏的想去地點直接排進某一天。點圓圈可以打卡。</p>` : ''}`,
+      ${tonight.map(s => `<a class="tonight" href="#/trip/${esc(t.id)}">${icon('moon')} 今晚住 <b>${esc(s.name)}</b>${I.chevR}</a>`).join('')}
+      ${t.country ? `<p class="hint">${icon('bulb')} 在「打卡地點」可以把收藏的想去地點直接排進某一天。點圓圈可以打卡。</p>` : ''}`,
     fab: fabHTML(addHref, '新增行程'),
   });
 }
@@ -488,7 +488,7 @@ function viewTripMoney(t) {
   const sum = moneySummary(t);
   const tid = esc(t.id);
   const fab = fabHTML(`#/trip/${tid}/exp/new`, '記一筆');
-  const memberTip = t.members.length < 2 ? `<p class="hint">👥 在<a href="#/trip/${tid}/edit">旅程資訊</a>填上旅伴名字，記帳時選「誰付款」，就會自動算出誰該給誰多少。</p>` : '';
+  const memberTip = t.members.length < 2 ? `<p class="hint">${icon('people')} 在<a href="#/trip/${tid}/edit">旅程資訊</a>填上旅伴名字，記帳時選「誰付款」，就會自動算出誰該給誰多少。</p>` : '';
   if (!sum.es.length) {
     return tripPage(t, 'money', {
       body: `<div class="empty">${art('wallet', 'empty-art')}<h2>一起記帳，回來不用算</h2>
@@ -506,23 +506,23 @@ function viewTripMoney(t) {
     <div class="money-sub">${sum.es.length} 筆${ppl > 1 ? `・平均每人 ${fmtMoney(sum.total / ppl, sum.base, true)}` : ''}</div>
     ${sum.byCur.size > 1 ? `<div class="money-curs">${[...sum.byCur].map(([c, v]) => `<span>${fmtMoney(v, c)}</span>`).join('')}</div>` : ''}
   </section>`;
-  const warn = sum.missing.size ? `<p class="hint warn">⚠️ 還沒設定 ${[...sum.missing].join('、')} 的匯率，總花費還沒算進這些幣別的花費。到下方「匯率」填上就會換算。</p>` : '';
+  const warn = sum.missing.size ? `<p class="hint warn">${icon('warn')} 還沒設定 ${[...sum.missing].join('、')} 的匯率，總花費還沒算進這些幣別的花費。到下方「匯率」填上就會換算。</p>` : '';
   const cats = [...sum.byCat].sort((a, b) => b[1] - a[1]);
-  const catCard = cats.length ? `<section class="card pad"><h3 class="card-title">📊 分類</h3><div class="cat-bars">${cats.map(([c, v]) => {
+  const catCard = cats.length ? `<section class="card pad"><h3 class="card-title">${icon('chart')} 分類</h3><div class="cat-bars">${cats.map(([c, v]) => {
     const ci = expCatOf(c);
     const pct = sum.total ? v / sum.total * 100 : 0;
     return `<div class="cat-bar"><span class="cb-name">${iconOf(ci)} ${esc(ci.name)}</span><span class="cb-bar"><i style="width:${pct.toFixed(1)}%"></i></span><span class="cb-val">${fmtMoney(v, sum.base, true)}</span></div>`;
   }).join('')}</div></section>` : '';
   const st = settleUp(sum);
-  const settle = st && sum.missing.size ? `<section class="card pad"><h3 class="card-title">👥 分帳</h3>
+  const settle = st && sum.missing.size ? `<section class="card pad"><h3 class="card-title">${icon('people')} 分帳</h3>
     <p class="muted small">還有 ${[...sum.missing].join('、')} 的花費沒有匯率，填好匯率才算得出誰該給誰多少。</p></section>`
-    : st ? `<section class="card pad"><h3 class="card-title">👥 分帳</h3>
+    : st ? `<section class="card pad"><h3 class="card-title">${icon('people')} 分帳</h3>
     <p class="muted small">大家平分的花費共 ${fmtMoney(sum.shared, sum.base, true)}，${sum.people.length} 人每人 ${fmtMoney(st.share, sum.base, true)}（標「個人」的不算）。</p>
     <div class="settle-list">${st.bal.map(b => `<div class="settle-row"><b>${esc(b.p)}</b><span class="muted">已付 ${fmtMoney(b.paid, sum.base, true)}</span><span class="${b.bal >= 0 ? 'plus' : 'minus'}">${b.bal >= 0 ? '多付 ' : '少付 '}${fmtMoney(Math.abs(b.bal), sum.base, true)}</span></div>`).join('')}</div>
     ${st.moves.length ? `<div class="settle-moves">${st.moves.map(m => `<div class="settle-move"><b>${esc(m.from)}</b><span>要給</span><b>${esc(m.to)}</b><span class="settle-amt">${fmtMoney(m.amt, sum.base, true)}</span></div>`).join('')}</div>` : '<p class="settle-ok">已經打平了 ✓</p>'}
   </section>` : '';
   const foreign = [...new Set([...sum.byCur.keys(), t.cur].filter(c => c && c !== t.home))];
-  const rates = foreign.length ? `<section class="card pad"><h3 class="card-title">💱 匯率</h3>
+  const rates = foreign.length ? `<section class="card pad"><h3 class="card-title">${icon('exchange')} 匯率</h3>
     ${foreign.map(c => `<div class="rate-input"><span>1 ${c} =</span><input type="number" step="any" min="0" inputmode="decimal" value="${t.rates[c] || ''}" data-chg="tripRate" data-id="${tid}" data-cur="${c}" placeholder="匯率" aria-label="1 ${c} 等於多少 ${t.home}"><span>${t.home}</span>
       <a class="small" href="https://www.google.com/search?q=${encodeURIComponent(`1 ${c} to ${t.home}`)}" target="_blank" rel="noopener">查匯率</a></div>`).join('')}
     <p class="muted small">匯率自己填（可以用換匯或刷卡的實際匯率），填了就會換算成 ${curInfo(t.home).name}，旅伴也看得到。</p></section>` : '';
@@ -559,10 +559,10 @@ function viewTripPack(t) {
   const { total, done, pct } = listProgress(l);
   return tripPage(t, 'pack', {
     body: `<section class="card pad list-head">
-        <div class="list-meta"><span class="flag-lg">🧳</span><div><b>${esc(l.name)}</b><small>${total ? `${total} 個項目` : '還沒有項目'}</small></div>
+        <div class="list-meta"><span class="flag-lg">${icon('luggage')}</span><div><b>${esc(l.name)}</b><small>${total ? `${total} 個項目` : '還沒有項目'}</small></div>
           <button class="icon-btn" data-act="tripListMenu" data-id="${tid}" aria-label="清單選項" title="清單選項">${I.more}</button></div>
         <div class="progress lg"><span style="width:${pct}%"></span></div>
-        <div class="progress-text"><span>已完成 <b>${done}</b> / ${total}</span><span>${total && pct === 100 ? '全部準備好了 🎉' : pct + '%'}</span></div>
+        <div class="progress-text"><span>已完成 <b>${done}</b> / ${total}</span><span>${total && pct === 100 ? '全部準備好了 ' + icon('party') : pct + '%'}</span></div>
         <div class="list-tools">
           <button class="chip ${hide ? 'on' : ''}" data-act="toggleHideDone">${hide ? I.eye : I.eyeOff} ${hide ? '顯示已完成' : '隱藏已完成'}</button>
           <button class="chip ${edit ? 'on' : ''}" data-act="toggleListEdit" data-id="${esc(l.id)}">${edit ? I.check : I.edit} ${edit ? '完成編輯' : '編輯項目'}</button>
@@ -594,7 +594,7 @@ function viewTripSpots(t) {
   for (const s of stopsOf(t.id)) if (s.placeId && !planned.has(s.placeId)) planned.set(s.placeId, s);
   const row = p => {
     const s = planned.get(p.id);
-    const sub = s ? `<span class="badge plan">📅 ${s.date && base.includes(s.date) ? `D${base.indexOf(s.date) + 1} ` : ''}已排進行程</span>` : '';
+    const sub = s ? `<span class="badge plan">${icon('calendar')} ${s.date && base.includes(s.date) ? `D${base.indexOf(s.date) + 1} ` : ''}已排進行程</span>` : '';
     return `<div class="spot-item">${placeCard(p, { hideCountry: true, sub })}
       <div class="spot-btns">
         <button class="btn sm ghost" data-act="spotPlan" data-trip="${tid}" data-id="${esc(p.id)}">${I.plus} 行程</button>
@@ -609,7 +609,7 @@ function viewTripSpots(t) {
     body: `${seg}
       ${ps.length ? `${sec('♡ 想去・還沒打卡', wish)}${sec('✓ 去過・已打卡', been)}` : `<div class="empty small">${art('camera', 'empty-art')}${scope === 'city' ? esc(t.city) : esc(c.name)}還沒有收藏的地點<br>
         <a class="btn ghost sm" href="${newHref}">${I.plus} 新增想去的地點</a></div>`}
-      <p class="hint">💡 這裡是旅遊足跡裡 ${c.flag} ${esc(c.name)}${scope === 'city' ? `・${esc(t.city)}` : ''}的地點。按「行程」排進某一天，到了按「打卡」記下評價。</p>`,
+      <p class="hint">${icon('bulb')} 這裡是旅遊足跡裡 ${c.flag} ${esc(c.name)}${scope === 'city' ? `・${esc(t.city)}` : ''}的地點。按「行程」排進某一天，到了按「打卡」記下評價。</p>`,
     fab: fabHTML(newHref, '新增地點'),
   });
 }
@@ -637,7 +637,7 @@ function viewTripForm(t) {
     title: f.isNew ? '新增旅程' : '編輯旅程資訊', back, hideNav: true, tab: f.isNew ? 'trips' : `trip/${f.id}`,
     body: `<form class="form" data-submit="saveTrip" novalidate autocomplete="off">
       <section class="card pad">
-        <h3 class="card-title">🧭 基本旅遊資訊</h3>
+        <h3 class="card-title">${icon('compass')} 基本旅遊資訊</h3>
         <label class="field"><span>旅程名稱 <em>*</em></span><input id="tName" data-bind="name" value="${esc(f.name)}" placeholder="例：東京跨年五日遊"></label>
         <div class="field"><span>國家／地區</span><div class="input-flag"><span id="tFlag">${code ? countryInfo(code).flag : icon('globe')}</span>
           <input data-bind="countryText" data-live="tripCountry" list="allCountries" value="${esc(f.countryText)}" placeholder="例：日本" aria-label="國家／地區"></div></div>
@@ -649,20 +649,20 @@ function viewTripForm(t) {
         </div>
       </section>
       <section class="card pad">
-        <h3 class="card-title">👥 旅遊人數</h3>
+        <h3 class="card-title">${icon('people')} 旅遊人數</h3>
         <label class="field"><span>人數</span><input type="number" min="1" max="99" inputmode="numeric" data-bind="people" value="${f.people ?? ''}" placeholder="例：2"></label>
         <label class="field"><span>旅伴名字（用頓號分隔）</span><input data-bind="membersText" value="${esc(f.membersText)}" placeholder="例：我、小美、阿明"></label>
         <p class="hint">填了名字，記帳時就能選「誰付款」，自動算出誰該給誰多少。</p>
       </section>
       <section class="card pad">
-        <h3 class="card-title">💱 幣別</h3>
+        <h3 class="card-title">${icon('coins')} 幣別</h3>
         <div class="field-row">
           <label class="field"><span>當地貨幣</span><select id="tCur" data-bind="cur">${curOptions(f.cur || COUNTRY_CUR[code] || '', true)}</select></label>
           <label class="field"><span>換算成</span><select data-bind="home">${curOptions(f.home || 'TWD')}</select></label>
         </div>
       </section>
       <section class="card pad">
-        <h3 class="card-title">📝 其他旅遊資訊</h3>
+        <h3 class="card-title">${icon('note')} 其他旅遊資訊</h3>
         <label class="field"><textarea data-bind="info" rows="6" placeholder="簽證、網卡、交通票券、緊急聯絡電話、注意事項⋯網址會變成可以點的連結" aria-label="其他旅遊資訊">${esc(f.info)}</textarea></label>
       </section>
       ${f.isNew ? '' : `<button type="button" class="btn danger-ghost block" data-act="delTrip" data-id="${esc(f.id)}">${I.trash} 刪除這趟旅程</button>`}
@@ -687,7 +687,7 @@ function viewFlightForm(t, fid) {
     title: f.isNew ? '新增航班' : '編輯航班', back, hideNav: true, tab: `trip/${t.id}`,
     body: `<form class="form" data-submit="saveFlight" novalidate autocomplete="off">
       <section class="card pad">
-        <div class="field"><span>類型</span>${tPicks('dir', Object.entries(DIRS).map(([v, d]) => ({ v, label: `${d.icon} ${d.name}` })), f.dir)}</div>
+        <div class="field"><span>類型</span>${tPicks('dir', Object.entries(DIRS).map(([v, d]) => ({ v, label: `${iconOf(d)} ${d.name}` })), f.dir)}</div>
         <div class="field-row">${inp('date', '起飛日期', '', 'date')}${inp('no', '航班編號', '例：BR198', 'text', 'id="fNo" autocapitalize="characters"')}</div>
         ${inp('airline', '航空公司', '例：長榮航空')}
       </section>
@@ -769,7 +769,7 @@ function viewStopForm(t, sid, q) {
       </section>
       <section class="card pad">
         <div class="field"><span>怎麼過去（交通方式）</span>
-          ${tPicks('transport', TRANSPORTS.map(x => ({ v: x.id, label: `${x.icon} ${x.name}` })), f.transport, true)}
+          ${tPicks('transport', TRANSPORTS.map(x => ({ v: x.id, label: `${iconOf(x)} ${x.name}` })), f.transport, true)}
           <input data-bind="transport" value="${known ? '' : esc(f.transport)}" placeholder="其他：例如纜車、包車" aria-label="其他交通方式"></div>
         <div class="field"><span>預計停留</span>
           ${tPicks('mins', STAY_MINS.map(m => ({ v: String(m), label: fmtMins(m) })), f.mins ? String(f.mins) : '', true)}
@@ -894,9 +894,9 @@ const TRIP_ACT = {
     const t = tripById(el.dataset.id);
     if (!t) return;
     const v = await choiceDialog(esc(t.name), esc(tripDatesText(t) || '還沒設定日期'), [
-      { v: 'edit', label: '✏️ 編輯旅程資訊（日期、人數、幣別⋯）' },
-      { v: 'share', label: '📤 分享行程（文字）' },
-      { v: 'del', label: '🗑 刪除這趟旅程', cls: 'danger' },
+      { v: 'edit', label: icon('pencil') + ' 編輯旅程資訊（日期、人數、幣別⋯）' },
+      { v: 'share', label: icon('share') + ' 分享行程（文字）' },
+      { v: 'del', label: icon('trash') + ' 刪除這趟旅程', cls: 'danger' },
     ]);
     if (v === 'edit') go(`#/trip/${t.id}/edit`);
     else if (v === 'share') await shareText(t.name, tripText(t));
@@ -930,16 +930,16 @@ const TRIP_ACT = {
     const p = st.placeId ? placeById(st.placeId) : null;
     const map = p ? mapsUrlOf(p) : placeMap(st);
     const tr = st.transport ? transportOf(st.transport) : null;
-    const info = [st.date ? fmtDay(st.date) : '', st.time && `${st.time}${st.mins ? '–' + addMins(st.time, st.mins) : ''}`, !st.time && st.mins && `停留 ${fmtMins(st.mins)}`, tr && `${tr.icon} ${tr.name}`].filter(Boolean).join('・');
+    const info = [st.date ? fmtDay(st.date) : '', st.time && `${st.time}${st.mins ? '–' + addMins(st.time, st.mins) : ''}`, !st.time && st.mins && `停留 ${fmtMins(st.mins)}`].filter(Boolean).map(esc).concat(tr ? [`${iconOf(tr)} ${esc(tr.name)}`] : []).join('・');
     openSheet(`<h3 class="sheet-title">${esc(st.title)}</h3>
-      ${info ? `<p class="sheet-msg">${esc(info)}</p>` : ''}
-      ${st.address ? `<p class="small">📍 ${esc(st.address)}</p>` : ''}
+      ${info ? `<p class="sheet-msg">${info}</p>` : ''}
+      ${st.address ? `<p class="small">${icon('pin')} ${esc(st.address)}</p>` : ''}
       ${st.notes ? `<p class="notes small sheet-notes">${linkify(st.notes)}</p>` : ''}
       <div class="menu">
-        <a class="menu-item" href="${esc(map)}" target="_blank" rel="noopener">🗺️ 用 Google 地圖開啟</a>
-        ${p ? `<a class="menu-item" href="#/place/${esc(p.id)}" data-act="menuGo">📒 看「${esc(p.name)}」的筆記</a>` : ''}
-        <button class="menu-item" data-act="stopDone" data-id="${esc(st.id)}" data-close="1">${st.done ? '↩️ 取消打卡' : '✅ 打卡：去過了'}</button>
-        <a class="menu-item primary" href="#/trip/${esc(st.tripId)}/stop/${esc(st.id)}" data-act="menuGo">✏️ 編輯</a>
+        <a class="menu-item" href="${esc(map)}" target="_blank" rel="noopener">${icon('map')} 用 Google 地圖開啟</a>
+        ${p ? `<a class="menu-item" href="#/place/${esc(p.id)}" data-act="menuGo">${icon('book')} 看「${esc(p.name)}」的筆記</a>` : ''}
+        <button class="menu-item" data-act="stopDone" data-id="${esc(st.id)}" data-close="1">${st.done ? icon('undo') + ' 取消打卡' : icon('check') + ' 打卡：去過了'}</button>
+        <a class="menu-item primary" href="#/trip/${esc(st.tripId)}/stop/${esc(st.id)}" data-act="menuGo">${icon('pencil')} 編輯</a>
         <button class="menu-item" data-act="closeSheet">關閉</button>
       </div>`);
   },
@@ -1018,7 +1018,7 @@ const TRIP_ACT = {
     const ls = [...S.data.lists].sort((a, b) => used.has(a.id) - used.has(b.id) || b.updatedAt - a.updatedAt);
     const v = await choiceDialog('選一份行李清單', '這份清單會顯示在這趟旅程的「行李」頁，在「行李清單」也看得到。', ls.map(l => {
       const { done, total } = listProgress(l);
-      return { v: l.id, label: `🧳 ${esc(l.name)} <small>${done}/${total}${used.has(l.id) ? '・已用在別的旅程' : ''}</small>` };
+      return { v: l.id, label: `${icon('luggage')} ${esc(l.name)} <small>${done}/${total}${used.has(l.id) ? '・已用在別的旅程' : ''}</small>` };
     }));
     if (!v) return;
     t.listId = v;
@@ -1029,9 +1029,9 @@ const TRIP_ACT = {
     const t = tripById(el.dataset.id);
     if (!t) return;
     const v = await choiceDialog('行李清單', '', [
-      { v: 'open', label: '📋 在「行李清單」頁開啟' },
-      { v: 'swap', label: '🔁 換成另一份清單' },
-      { v: 'unlink', label: '✂️ 不跟這趟旅程連在一起（清單會保留）' },
+      { v: 'open', label: icon('clipboard') + ' 在「行李清單」頁開啟' },
+      { v: 'swap', label: icon('cycle') + ' 換成另一份清單' },
+      { v: 'unlink', label: icon('scissors') + ' 不跟這趟旅程連在一起（清單會保留）' },
     ]);
     if (v === 'open') go('#/list/' + t.listId);
     else if (v === 'swap') await TRIP_ACT.tripLinkList(el);

@@ -4,13 +4,13 @@
  * ============================================================ */
 
 const CONTINENTS = [
-  { id: 'asia', name: '亞洲', icon: '🌏' },
-  { id: 'europe', name: '歐洲', icon: '🏰' },
-  { id: 'namerica', name: '北美洲', icon: '🗽' },
-  { id: 'samerica', name: '南美洲', icon: '🌎' },
-  { id: 'africa', name: '非洲', icon: '🦁' },
-  { id: 'oceania', name: '大洋洲', icon: '🏝️' },
-  { id: 'other', name: '其他', icon: '🧭' },
+  { id: 'asia', ic: 'pagoda', name: '亞洲', icon: '🌏' },
+  { id: 'europe', ic: 'castle', name: '歐洲', icon: '🏰' },
+  { id: 'namerica', ic: 'liberty', name: '北美洲', icon: '🗽' },
+  { id: 'samerica', ic: 'alpaca', name: '南美洲', icon: '🌎' },
+  { id: 'africa', ic: 'lion', name: '非洲', icon: '🦁' },
+  { id: 'oceania', ic: 'island', name: '大洋洲', icon: '🏝️' },
+  { id: 'other', ic: 'compass', name: '其他', icon: '🧭' },
 ];
 
 // 代碼|中文|英文，以逗號分隔

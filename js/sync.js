@@ -438,7 +438,7 @@ function syncCardHTML() {
   const note = '<p class="muted small">照片、行李清單範本和 Google 金鑰只留在自己的手機，不會共用。</p>';
   if (!SY.code) {
     return `<section class="card pad sync-card">
-      <h3 class="card-title">👥 共用筆記本</h3>
+      <h3 class="card-title">${icon('people')} 共用筆記本</h3>
       <p class="muted small">跟另一個人用同一組分享碼，就能一起新增、修改地點、行李清單、旅遊手冊（行程、記帳）和手搖評價，兩邊的手機會自動同步。</p>
       <div class="btn-row">
         <button class="btn primary" data-act="syncCreate">建立分享碼</button>
@@ -448,12 +448,12 @@ function syncCardHTML() {
   const s = syncState();
   const last = SY.lastOk ? new Date(SY.lastOk).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '';
   return `<section class="card pad sync-card">
-    <h3 class="card-title">👥 共用筆記本 <span class="sync-state ${s.cls}">${s.text}</span></h3>
+    <h3 class="card-title">${icon('people')} 共用筆記本 <span class="sync-state ${s.cls}">${s.text}</span></h3>
     <button class="share-code" data-act="syncShare" aria-label="分享碼 ${fmtCode(SY.code)}，點一下傳給對方">${fmtCode(SY.code)}</button>
     <p class="muted small">請對方在「設定 → 共用筆記本 → 輸入分享碼」輸入這組碼。拿到分享碼的人都能看到、修改共用的資料，請只傳給信任的人。</p>
-    ${SY.status === 'error' ? `<p class="sync-err">⚠️ ${esc(SY.err)}</p>` : ''}
+    ${SY.status === 'error' ? `<p class="sync-err">${icon('warn')} ${esc(SY.err)}</p>` : ''}
     ${SY.status === 'offline' ? '<p class="sync-err off">目前離線，連上網路後會自動同步。</p>' : ''}
-    ${SY.denied.size ? '<p class="sync-err">⚠️ 旅遊手冊還沒辦法共用：Firebase 的 Firestore 規則要更新成新版（專案裡的 firestore.rules），發布後按「重試」。其他資料照常同步。</p>' : ''}
+    ${SY.denied.size ? '<p class="sync-err">' + icon('warn') + ' 旅遊手冊還沒辦法共用：Firebase 的 Firestore 規則要更新成新版（專案裡的 firestore.rules），發布後按「重試」。其他資料照常同步。</p>' : ''}
     <div class="btn-row">
       <button class="btn primary" data-act="syncShare">${I.share} 傳給對方</button>
       ${SY.status === 'error' || SY.denied.size ? `<button class="btn ghost" data-act="syncRetry">${I.refresh} 重試</button>` : ''}

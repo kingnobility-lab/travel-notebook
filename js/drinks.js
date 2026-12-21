@@ -5,10 +5,10 @@
  * ============================================================ */
 const DRINK_WORDS = ['', '踩雷', '不太好喝', '普通', '好喝', '超好喝！'];
 const VERDICTS = {
-  good: { name: '好喝', icon: '😋' },
-  ok: { name: '普通', icon: '😐' },
-  bad: { name: '不好喝', icon: '😖' },
-  none: { name: '未評分', icon: '🧋' },
+  good: { name: '好喝', ic: 'yum', icon: '😋' },
+  ok: { name: '普通', ic: 'meh', icon: '😐' },
+  bad: { name: '不好喝', ic: 'yuck', icon: '😖' },
+  none: { name: '未評分', ic: 'cafe', icon: '🧋' },
 };
 const DRINK_LIST_ROUTE = /^#\/(drinks|drinkshop\/)/;
 
@@ -72,11 +72,11 @@ const drinkSpec = d => [d.size, d.sugar, d.ice, ...d.toppings.map(t => '加' + t
 const drinkMatch = (d, q) => [d.shop, d.item, d.notes, ...drinkSpec(d)].some(x => x.toLowerCase().includes(q) || (drinkKey(q) && drinkKey(x).includes(drinkKey(q))));
 
 /* ---------- 共用元件 ---------- */
-const verdictBadge = d => { const k = verdictOf(d); return `<span class="badge v-${k}">${k === 'none' ? '' : VERDICTS[k].icon + ' '}${VERDICTS[k].name}</span>`; };
+const verdictBadge = d => { const k = verdictOf(d); return `<span class="badge v-${k}">${k === 'none' ? '' : iconOf(VERDICTS[k]) + ' '}${VERDICTS[k].name}</span>`; };
 function drinkRow(d, o = {}) {
   const thumb = d.photos.length
     ? `<img class="thumb" data-photo="${esc(d.photos[0])}" alt="">`
-    : `<span class="thumb thumb-emoji v-bg-${verdictOf(d)}">${VERDICTS[verdictOf(d)].icon}</span>`;
+    : `<span class="thumb thumb-emoji v-bg-${verdictOf(d)}">${iconOf(VERDICTS[verdictOf(d)])}</span>`;
   const meta = [o.hideShop ? '' : d.shop, ...drinkSpec(d)].filter(Boolean).map(esc).join(' · ');
   return `<a class="row drink-row" href="#/drink/${esc(d.id)}">${thumb}
     <span class="row-main"><b>${esc(d.item)}</b>${meta ? `<small>${meta}</small>` : ''}
@@ -85,11 +85,11 @@ function drinkRow(d, o = {}) {
 }
 function drinkShopRow(s) {
   const best = [...new Set(sortDrinks(s.ds.filter(d => d.rating >= 4), 'rating').map(d => d.item))];
-  const sub = best.length ? '👍 ' + best.slice(0, 3).join('、') : `喝過 ${[...new Set(s.ds.map(d => d.item))].slice(0, 3).join('、')}`;
-  const pill = k => (s.n[k] ? `<span class="badge v-${k}">${VERDICTS[k].icon} ${s.n[k]}</span>` : '');
+  const sub = best.length ? best.slice(0, 3).join('、') : `喝過 ${[...new Set(s.ds.map(d => d.item))].slice(0, 3).join('、')}`;
+  const pill = k => (s.n[k] ? `<span class="badge v-${k}">${iconOf(VERDICTS[k])} ${s.n[k]}</span>` : '');
   return `<a class="row" href="${esc(drinkShopHref(s.name))}">
-    <span class="thumb thumb-emoji cat-cafe">🧋</span>
-    <span class="row-main"><b>${esc(s.name)}</b><small>${esc(sub)}</small>
+    <span class="thumb thumb-emoji cat-cafe">${icon('cafe')}</span>
+    <span class="row-main"><b>${esc(s.name)}</b><small>${best.length ? icon('thumbup') + ' ' : ''}${esc(sub)}</small>
       <span class="row-sub">${s.avg ? `<span class="avg">★ ${s.avg.toFixed(1)}</span>` : ''}${pill('good')}${pill('ok')}${pill('bad')}</span>
     </span>
     <span class="list-right"><b>${s.ds.length} 杯</b></span>${I.chevR}</a>`;
@@ -107,7 +107,7 @@ function viewDrinkShops() {
   const ds = S.data.drinks;
   if (!ds.length) return { title: '手搖評價', tab: 'drinks', body: drinkEmpty() };
   const n = countVerdicts(ds);
-  const stat = k => `<button data-act="gotoDrinks" data-v="${k}"><b>${n[k]}</b><span>${VERDICTS[k].icon} ${VERDICTS[k].name}</span></button>`;
+  const stat = k => `<button data-act="gotoDrinks" data-v="${k}"><b>${n[k]}</b><span>${iconOf(VERDICTS[k])} ${VERDICTS[k].name}</span></button>`;
   return {
     title: '手搖評價', tab: 'drinks',
     body: `
@@ -151,9 +151,9 @@ function viewDrinkShop(shop) {
       <div class="country-hero"><div class="country-hero-stats">
         <span><b>${ds.length}</b>喝過幾杯</span>
         <span><b>${avg ? '★ ' + avg.toFixed(1) : '—'}</b>平均評分</span>
-        <span><b>${countVerdicts(ds).good}</b>😋 好喝</span>
+        <span><b>${countVerdicts(ds).good}</b><span>${icon('yum')} 好喝</span></span>
       </div></div>
-      ${groups.map(([k, a]) => `<section class="group"><h2 class="group-title">${VERDICTS[k].icon} ${VERDICTS[k].name}<span class="count">${a.length}</span></h2>
+      ${groups.map(([k, a]) => `<section class="group"><h2 class="group-title">${iconOf(VERDICTS[k])} ${VERDICTS[k].name}<span class="count">${a.length}</span></h2>
         <div class="card list">${a.map(d => drinkRow(d, { hideShop: true })).join('')}</div></section>`).join('')}`,
     fab: drinkFab(name),
   };
@@ -192,7 +192,7 @@ function viewDrink(id) {
   const k = verdictOf(d);
   const gallery = d.photos.length
     ? `<div class="gallery ${d.photos.length === 1 ? 'single' : ''}">${d.photos.map(ph => `<img data-photo="${esc(ph)}" data-act="viewPhoto" data-pid="${esc(d.id)}" data-id="${esc(ph)}" alt="">`).join('')}</div>`
-    : '<div class="place-cover cat-cafe"><span>🧋</span></div>';
+    : '<div class="place-cover cat-cafe">' + icon('cafe') + '</div>';
   const info = [
     ['大小', d.size], ['甜度', d.sugar], ['冰量', d.ice], ['加料', d.toppings.join('、')],
     ['價格', d.price != null ? `NT$${fmtNum(d.price)}` : ''],
@@ -208,7 +208,7 @@ function viewDrink(id) {
       <section class="place-head">
         <div class="badges">${verdictBadge(d)}</div>
         <h2 class="place-name">${esc(d.item)}</h2>
-        <p class="place-loc"><a href="${esc(drinkShopHref(d.shop))}">🧋 ${esc(d.shop)}</a></p>
+        <p class="place-loc"><a href="${esc(drinkShopHref(d.shop))}">${icon('cafe')} ${esc(d.shop)}</a></p>
       </section>
       <section class="card pad">
         <h3 class="card-title">我的評價</h3>

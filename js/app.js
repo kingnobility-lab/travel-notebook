@@ -383,7 +383,7 @@ function placeCard(p, o = {}) {
   const meta = [cat.name, o.hideCountry ? '' : `${c.flag} ${c.name}`, o.hideRegion ? '' : [p.region, p.district].filter(Boolean).join(' ')].filter(Boolean).map(esc).join(' · ');
   const ext = bestExtRating(p);
   const status = isVisited(p)
-    ? `${p.rating || p.notRec ? starsHTML(p.rating, 'sm', p.notRec) : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}${p.notRec ? '<span class="badge bad">👎 完全不推薦</span>' : ''}`
+    ? `${p.rating || p.notRec ? starsHTML(p.rating, 'sm', p.notRec) : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">' + icon('thumbup') + ' 推薦</span>' : ''}${p.notRec ? '<span class="badge bad">' + icon('thumbdown') + ' 完全不推薦</span>' : ''}`
     : '<span class="badge wish">♡ 想去</span>';
   return `<a class="row place-row" href="#/place/${esc(p.id)}">${thumb}
     <span class="row-main"><b>${esc(p.name)}</b><small>${meta}</small>
@@ -396,8 +396,8 @@ const rateTextHTML = (rating, notRec, empty) => notRec ? '<span class="rating-te
 const starBtnsHTML = (rating, notRec, attrs) => `<span class="star-btns${notRec ? ' struck' : ''}">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= rating ? 'on' : ''}" ${attrs(i)} aria-label="${i} 星">★</button>`).join('')}</span>`;
 /* 推薦：👍 推薦給朋友／👎 完全不推薦，只能選一個，再點一次取消 */
 const recPickHTML = (cur, act) => `<div class="rec-pick" role="group" aria-label="推薦">
-  <button type="button" class="rec-btn yes${cur === 'rec' ? ' on' : ''}" data-act="${act}" data-v="rec" aria-pressed="${cur === 'rec'}">👍 推薦給朋友</button>
-  <button type="button" class="rec-btn no${cur === 'no' ? ' on' : ''}" data-act="${act}" data-v="no" aria-pressed="${cur === 'no'}">👎 完全不推薦</button></div>`;
+  <button type="button" class="rec-btn yes${cur === 'rec' ? ' on' : ''}" data-act="${act}" data-v="rec" aria-pressed="${cur === 'rec'}">${icon('thumbup')} 推薦給朋友</button>
+  <button type="button" class="rec-btn no${cur === 'no' ? ' on' : ''}" data-act="${act}" data-v="no" aria-pressed="${cur === 'no'}">${icon('thumbdown')} 完全不推薦</button></div>`;
 const mvStarsInner = () => starBtnsHTML(S.mv.rating, S.mv.rec === 'no', i => `data-act="mvStar" data-v="${i}"`) + rateTextHTML(S.mv.rating, S.mv.rec === 'no', '點星星評分');
 const fabHTML = (href, label = '新增地點') => `<a class="fab" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
 const segBtn = (key, val, cur, label, n) => `<button class="seg-btn ${cur === val ? 'on' : ''}" data-act="setFilter" data-k="${key}" data-v="${val}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
@@ -467,7 +467,7 @@ function countryResultsHTML() {
     const rs = rows.filter(r => r.c.continent === ct.id)
       .sort((a, b) => b.ps.length - a.ps.length || a.c.name.localeCompare(b.c.name, 'zh-Hant'));
     if (!rs.length) continue;
-    html += `<section class="group"><h2 class="group-title">${ct.icon} ${ct.name}<span class="count">${rs.length}</span></h2>
+    html += `<section class="group"><h2 class="group-title">${iconOf(ct)} ${ct.name}<span class="count">${rs.length}</span></h2>
       <div class="card list">${rs.map(countryRow).join('')}</div></section>`;
   }
   return html + tail;
@@ -500,7 +500,7 @@ function cityRow(code, region, list) {
   const sub = ds.length ? ds.slice(0, 4).join('、') + (ds.length > 4 ? ` 等 ${ds.length} 區` : '') : `${list.length} 個地點`;
   const v = list.filter(isVisited).length;
   return `<a class="row country-row" href="${cityHref(code, region)}">
-    <span class="flag-lg" aria-hidden="true">${region ? '🏙️' : '📍'}</span>
+    <span class="flag-lg" aria-hidden="true">${region ? icon('city') : icon('pin')}</span>
     <span class="row-main"><b>${esc(region || '未填城市')}</b><small>${esc(sub)}</small></span>
     ${rowPills(v, list.length - v)}
     ${I.chevR}</a>`;
@@ -527,14 +527,14 @@ function viewCountry(code) {
       </section>
       ${filtering || S.ui.dayBar ? dayFilterHTML() : ''}${filtering ? dayCountHTML(all.length) : ''}
       ${cities.length ? `<section class="group">
-        <h3 class="group-title">🏙️ 城市<span class="count">${cities.length}</span></h3>
+        <h3 class="group-title">${icon('city')} 城市<span class="count">${cities.length}</span></h3>
         <div class="card list">${cities.map(([r, list]) => cityRow(code, r, list)).join('')}</div>
         <button class="btn ghost block" data-act="gotoPlaces" data-country="${esc(code || '_')}">查看${esc(c.name)}全部 ${everyone.length} 個地點</button>
       </section>` : filtering ? `<div class="empty small">沒有${dayLabel()}確定有開的地點</div>`
         : `<div class="empty small">還沒有地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`}
       ${filtering ? noHoursHTML(unknown) : ''}
       ${code ? `<section class="group">
-        <h3 class="group-title">🧳 ${esc(c.name)}的行李清單</h3>
+        <h3 class="group-title">${icon('luggage')} ${esc(c.name)}的行李清單</h3>
         ${lists.length ? `<div class="card list">${lists.map(listRow).join('')}</div>` : ''}
         <button class="btn ghost block" data-act="newList" data-country="${esc(code)}">${I.plus} 建立${esc(c.name)}行李清單</button>
       </section>` : ''}`,
@@ -578,7 +578,7 @@ function viewCity(code, region) {
         : `<div class="empty small">沒有符合條件的地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`)
         : districts.length === 1 && !districts[0][0] ? cards(sorted)
           : districts.map(([d, list]) => `<section class="group">
-            <h3 class="group-title">📍 ${esc(d || '其他')}<span class="count">${list.length}</span></h3>
+            <h3 class="group-title">${icon('pin')} ${esc(d || '其他')}<span class="count">${list.length}</span></h3>
             ${cards(list)}
           </section>`).join('')}
       ${filtering ? noHoursHTML(unknown.filter(pick)) : ''}`,
@@ -639,7 +639,7 @@ function viewPlaces() {
           <option value="ext" ${f.sort === 'ext' ? 'selected' : ''}>平台評分</option>
           <option value="name" ${f.sort === 'name' ? 'selected' : ''}>名稱</option>
         </select>
-        <button class="chip ${f.rec ? 'on' : ''}" data-act="togglePfRec">👍 只看推薦</button>
+        <button class="chip ${f.rec ? 'on' : ''}" data-act="togglePfRec">${icon('thumbup')} 只看推薦</button>
       </div>
       <div id="placeResults">${placeResultsHTML()}</div>`,
     fab: fabHTML('#/place/new'),
@@ -727,7 +727,7 @@ const dayName = d => '週' + WEEK[d];
 function dayFilterHTML() {
   const sel = S.ui.openDays, today = new Date().getDay();
   return `<div class="day-filter">
-    <div class="day-filter-head"><b>📅 哪天有開</b>${sel.length
+    <div class="day-filter-head"><b>${icon('calendar')} 哪天有開</b>${sel.length
       ? '<button class="day-clear" data-act="clearOpenDays">清除</button>'
       : '<small>選星期，列出那天有營業的地點</small>'}</div>
     <div class="day-chips" role="group" aria-label="選擇星期">${DAY_ORDER.map(d => `<button class="day-chip${sel.includes(d) ? ' on' : ''}${d === today ? ' today' : ''}" data-act="toggleOpenDay" data-d="${d}" aria-pressed="${sel.includes(d)}" aria-label="星期${WEEK[d]}${d === today ? '（今天）' : ''}">${WEEK[d]}</button>`).join('')}</div>
@@ -806,8 +806,8 @@ function viewPlace(id) {
       <section class="place-head">
         <div class="badges">
           <span class="badge ${visited ? 'visited' : 'wish'}">${visited ? '✓ 已去過' : '♡ 想去・待評'}</span>
-          ${visited && p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}
-          ${visited && p.notRec ? '<span class="badge bad">👎 完全不推薦</span>' : ''}
+          ${visited && p.recommend ? '<span class="badge rec">' + icon('thumbup') + ' 推薦</span>' : ''}
+          ${visited && p.notRec ? '<span class="badge bad">' + icon('thumbdown') + ' 完全不推薦</span>' : ''}
           <span class="badge neutral">${iconOf(cat)} ${cat.name}</span>
         </div>
         <h2 class="place-name">${esc(p.name)}</h2>
@@ -828,7 +828,7 @@ function viewPlace(id) {
         <button class="btn primary block" data-act="markVisited" data-id="${esc(p.id)}">${I.check} 我去過了！寫下評價</button>
       </section>`}
 
-      ${infoRows.length ? `<section class="card pad"><h3 class="card-title">${lod ? '🏨 住宿資訊' : '資訊'}</h3>
+      ${infoRows.length ? `<section class="card pad"><h3 class="card-title">${lod ? icon('lodging') + ' 住宿資訊' : '資訊'}</h3>
         <dl class="info">${infoRows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>` : ''}
 
       <section class="card pad">
@@ -913,15 +913,15 @@ function initForm(id, q) {
 }
 function googleBoxHTML(f) {
   if (!S.data.settings.googleKey) {
-    return f.isNew ? '<p class="hint g-hint">💡 到「<a href="#/settings">設定</a>」填入 Google API 金鑰後，就能在這裡直接搜尋地點，自動帶入名稱、地址、國家城市、類別與 Google 評論。</p>' : '';
+    return f.isNew ? '<p class="hint g-hint">' + icon('bulb') + ' 到「<a href="#/settings">設定</a>」填入 Google API 金鑰後，就能在這裡直接搜尋地點，自動帶入名稱、地址、國家城市、類別與 Google 評論。</p>' : '';
   }
   return `<section class="card pad g-search">
-    <h3 class="card-title">🔍 ${f.isNew ? '用 Google 搜尋，自動帶入資料' : '從 Google 重新帶入資料'}</h3>
+    <h3 class="card-title">${icon('search')} ${f.isNew ? '用 Google 搜尋，自動帶入資料' : '從 Google 重新帶入資料'}</h3>
     <form class="g-search-row" data-submit="gSearch">
       <input type="search" id="gQuery" data-bind="gQuery" data-live="gSuggest" value="${esc(f.gQuery)}" placeholder="例：一蘭拉麵 新宿、清水寺" enterkeyhint="search" autocomplete="off" aria-label="搜尋 Google 地點">
       <button class="btn primary" type="submit" ${f.gBusy ? 'disabled' : ''}>${f.gBusy ? '查詢中…' : '搜尋'}</button>
     </form>
-    ${f.isNew ? `<button type="button" class="btn outline sm block g-near-btn" data-act="gNearby" ${f.gBusy ? 'disabled' : ''}>📍 ${f.gStage || '找我附近的景點、餐廳'}</button>` : ''}
+    ${f.isNew ? `<button type="button" class="btn outline sm block g-near-btn" data-act="gNearby" ${f.gBusy ? 'disabled' : ''}>${icon('pin')} ${f.gStage || '找我附近的景點、餐廳'}</button>` : ''}
     ${gLowHTML()}
     <div id="gList">${gListHTML(f)}</div>
   </section>`;
@@ -935,7 +935,7 @@ function gListHTML(f) {
   if (f.gSuggest && f.gSuggest.length) {
     return `<div class="g-results">${f.gSuggest.map(r => `
       <button type="button" class="g-result g-sugg" data-act="gPick" data-src="ac" data-id="${esc(r.id)}" ${dis}>
-        <span class="g-pin" aria-hidden="true">📍</span>
+        <span class="g-pin" aria-hidden="true">${icon('pin')}</span>
         <span class="g-sugg-text"><b>${esc(r.main)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}${owned(r)}</span>
       </button>`).join('')}</div>
       <p class="muted small g-tip g-foot"><span>沒找到？按「搜尋」看更多結果</span>${attr}</p>`;
@@ -944,7 +944,7 @@ function gListHTML(f) {
   if (f.gNear) {
     const n = f.gNear;
     const cats = `<div class="chips g-near-cats">${NEAR_CATS.map(c => `<button type="button" class="chip ${n.cat === c.id ? 'on' : ''}" data-act="gNearCat" data-v="${c.id}" ${dis}>${iconOf(c)} ${c.name}</button>`).join('')}</div>`;
-    const head = `<div class="g-near-head"><span>📍 離你 ${fmtDist(NEAR_RADIUS)}內，近的排前面</span><button type="button" data-act="gNearClose">關閉</button></div>`;
+    const head = `<div class="g-near-head"><span>${icon('pin')} 離你 ${fmtDist(NEAR_RADIUS)}內，近的排前面</span><button type="button" data-act="gNearClose">關閉</button></div>`;
     if (!rs) return head + cats + (f.gBusy ? '<p class="muted small g-tip">搜尋中…</p>' : '');
     if (!rs.length) return `${head}${cats}<p class="muted small g-tip">附近找不到這類地點，換個分類，或直接輸入名稱搜尋。</p>`;
     return `${head}${cats}<div class="g-results">${rs.map(r => `
@@ -1049,7 +1049,7 @@ function viewPlaceForm(id, q) {
 
       ${f.category === 'lodging' ? `
       <section class="card pad">
-        <h3 class="card-title">🏨 住宿資訊</h3>
+        <h3 class="card-title">${icon('lodging')} 住宿資訊</h3>
         <div class="field-row">
           <label class="field"><span>每晚價格</span><input data-bind="lodging.price" value="${esc(f.lodging.price)}" placeholder="例：NT$3,200"></label>
           <label class="field"><span>訂房平台</span><input data-bind="lodging.platform" list="bookingList" value="${esc(f.lodging.platform)}" placeholder="例：Booking.com"></label>
@@ -1094,7 +1094,7 @@ function listRow(l) {
   const dates = l.startDate ? `${fmtShort(l.startDate)}${l.endDate ? ' – ' + fmtShort(l.endDate) : ''}` : '';
   const meta = [c && c.name, dates, days && `${days} 天`].filter(Boolean).join(' · ');
   return `<a class="row list-row" href="#/list/${esc(l.id)}">
-    <span class="flag-lg">${c ? c.flag : '🧳'}</span>
+    <span class="flag-lg">${c ? c.flag : icon('luggage')}</span>
     <span class="row-main"><b>${esc(l.name)}</b><small>${esc(meta || '未設定日期')}</small>
       <span class="progress sm"><span style="width:${pct}%"></span></span>
     </span>
@@ -1145,7 +1145,7 @@ function checklistHTML(o, kind, edit, hide) {
         <li class="cl-item editing" data-item="${esc(it.id)}">
           <input class="cl-edit-text" value="${esc(it.text)}" data-chg="cl" data-f="itemText" aria-label="項目名稱">
           <label class="cl-qty-edit" title="數量">×<input type="number" min="1" inputmode="numeric" value="${it.qty || 1}" data-chg="cl" data-f="itemQty" aria-label="數量"></label>
-          ${isTpl ? `<button class="icon-btn sm ${it.perDay ? 'on' : ''}" data-act="clPerDay" title="依旅行天數計算數量" aria-label="依天數計算">📅</button>` : ''}
+          ${isTpl ? `<button class="icon-btn sm ${it.perDay ? 'on' : ''}" data-act="clPerDay" title="依旅行天數計算數量" aria-label="依天數計算">${icon('calendar')}</button>` : ''}
           <button class="icon-btn sm" data-act="clMoveItem" data-d="-1" ${ii === 0 ? 'disabled' : ''} aria-label="上移">${I.up}</button>
           <button class="icon-btn sm" data-act="clMoveItem" data-d="1" ${ii === shown.length - 1 ? 'disabled' : ''} aria-label="下移">${I.down}</button>
           <button class="icon-btn sm danger" data-act="clDelItem" aria-label="刪除">${I.trash}</button>
@@ -1186,19 +1186,19 @@ function viewList(id) {
     body: `
       <section class="card pad list-head">
         <div class="list-meta">
-          <span class="flag-lg">${c ? c.flag : '🧳'}</span>
+          <span class="flag-lg">${c ? c.flag : icon('luggage')}</span>
           <div><b>${c ? esc(c.name) : '未指定目的地'}</b>
             <small>${dates}${days ? ` · ${days} 天` : ''}${until > 0 ? ` · 還有 ${until} 天出發` : until === 0 ? ' · 今天出發！' : ''}</small></div>
         </div>
         <div class="progress lg"><span style="width:${pct}%"></span></div>
-        <div class="progress-text"><span>已完成 <b>${done}</b> / ${total}</span><span>${total && pct === 100 ? '全部準備好了 🎉' : pct + '%'}</span></div>
+        <div class="progress-text"><span>已完成 <b>${done}</b> / ${total}</span><span>${total && pct === 100 ? '全部準備好了 ' + icon('party') : pct + '%'}</span></div>
         <div class="list-tools">
           <button class="chip ${hide ? 'on' : ''}" data-act="toggleHideDone">${hide ? I.eye : I.eyeOff} ${hide ? '顯示已完成' : '隱藏已完成'}</button>
           <button class="chip ${edit ? 'on' : ''}" data-act="toggleListEdit" data-id="${esc(l.id)}">${edit ? I.check : I.edit} ${edit ? '完成編輯' : '編輯項目'}</button>
         </div>
         ${l.notes ? `<p class="notes small">${esc(l.notes)}</p>` : ''}
       </section>
-      ${wishes.length ? `<a class="card pad wish-link" href="#/places" data-act="gotoPlaces" data-status="wishlist" data-country="${esc(l.country)}">🔖 ${esc(c.name)}有 <b>${wishes.length}</b> 個想去的地點，出發前看一下 ${I.chevR}</a>` : ''}
+      ${wishes.length ? `<a class="card pad wish-link" href="#/places" data-act="gotoPlaces" data-status="wishlist" data-country="${esc(l.country)}">${icon('bookmark')} ${esc(c.name)}有 <b>${wishes.length}</b> 個想去的地點，出發前看一下 ${I.chevR}</a>` : ''}
       ${checklistHTML(l, 'list', edit, hide)}`,
   };
 }
@@ -1233,7 +1233,7 @@ function viewTemplate(id) {
         </div>
       </section>
       ${checklistHTML(t, 'tpl', true, false)}
-      <p class="hint">📅 亮起的項目，建立清單時會依旅行天數自動計算數量（最多 7）。</p>
+      <p class="hint">${icon('calendar')} 亮起的項目，建立清單時會依旅行天數自動計算數量（最多 7）。</p>
       <button class="btn danger-ghost block" data-act="delTpl" data-id="${esc(t.id)}">${I.trash} 刪除這個範本</button>`,
   };
 }
@@ -1248,7 +1248,7 @@ function viewSettings() {
     title: '設定', tab: 'settings',
     body: `
       <section class="card pad">
-        <h3 class="card-title">📊 我的資料</h3>
+        <h3 class="card-title">${icon('chart')} 我的資料</h3>
         <div class="mini-stats">
           <div><b>${st.total}</b><span>地點</span></div>
           <div><b>${st.countriesAll}</b><span>國家／地區</span></div>
@@ -1264,12 +1264,12 @@ function viewSettings() {
 
       ${syncCardHTML()}
 
-      ${S.installEvt ? `<section class="card pad install-card"><h3 class="card-title">📲 安裝成 APP</h3>
+      ${S.installEvt ? `<section class="card pad install-card"><h3 class="card-title">${icon('phone')} 安裝成 APP</h3>
         <p class="muted small">安裝後可以從桌面／主畫面直接開啟，離線也能使用。</p>
         <button class="btn primary" data-act="install">安裝</button></section>` : ''}
 
       <section class="card pad">
-        <h3 class="card-title">💾 備份與還原</h3>
+        <h3 class="card-title">${icon('save')} 備份與還原</h3>
         <p class="muted small">${SYNC.on ? '共用的資料也會存在雲端，但照片只在這台裝置裡。' : '所有資料只儲存在「這台裝置的這個瀏覽器」裡。'}建議定期匯出備份；換手機、換電腦時用匯入還原。</p>
         <div class="btn-row">
           <button class="btn primary" data-act="exportData">${I.download} 匯出備份</button>
@@ -1279,12 +1279,12 @@ function viewSettings() {
       </section>
 
       <section class="card pad">
-        <h3 class="card-title">🧳 行李清單範本</h3>
+        <h3 class="card-title">${icon('luggage')} 行李清單範本</h3>
         <a class="row plain" href="#/templates"><span class="row-main"><b>管理範本</b><small>目前有 ${S.data.templates.length} 個範本</small></span>${I.chevR}</a>
       </section>
 
       <section class="card pad">
-        <h3 class="card-title">🔑 Google 評論自動帶入（選用）</h3>
+        <h3 class="card-title">${icon('key')} Google 評論自動帶入（選用）</h3>
         <p class="muted small">不設定也能用：每個地點都有「查評論」按鈕，可一鍵開啟 Google 地圖、Google 評論、Tripadvisor、Booking、Agoda 等。
         若想在 APP 內直接顯示 Google 評分、營業時間與最新評論，可以填入你自己的 Google Maps Platform API 金鑰。</p>
         <label class="field"><span>API 金鑰</span><input id="gkey" type="password" value="${esc(key)}" placeholder="AIza…" autocomplete="off" spellcheck="false"></label>
@@ -1304,18 +1304,18 @@ function viewSettings() {
       </section>
 
       <section class="card pad">
-        <h3 class="card-title">📱 加到手機主畫面</h3>
+        <h3 class="card-title">${icon('phone')} 加到手機主畫面</h3>
         <p class="muted small"><b>iPhone</b>：用 Safari 開啟這個網址 → 分享按鈕 → 「加入主畫面」。<br><b>Android</b>：用 Chrome 開啟 → 右上選單 → 「安裝應用程式」或「加到主畫面」。</p>
       </section>
 
       <section class="card pad">
-        <h3 class="card-title">🧪 其他</h3>
+        <h3 class="card-title">${icon('flask')} 其他</h3>
         <div class="btn-row">
           <button class="btn ghost" data-act="loadSample">載入範例資料</button>
           <button class="btn danger-ghost" data-act="clearAll">${I.trash} 清除所有資料</button>
         </div>
       </section>
-      <p class="foot">旅遊筆記本 v1.0${DB.isFallback ? ' · ⚠️ 目前瀏覽器不支援本機資料庫，關閉後資料可能遺失，請記得匯出備份' : ''}</p>`,
+      <p class="foot">旅遊筆記本 v1.0${DB.isFallback ? ' · ' + icon('warn') + ' 目前瀏覽器不支援本機資料庫，關閉後資料可能遺失，請記得匯出備份' : ''}</p>`,
   };
 }
 
@@ -1344,7 +1344,7 @@ function menuHTML() {
     ${card('trip', '#/trips', art('plane'), '旅遊手冊', tripMenuSub())}
     ${card('drink', '#/drinks', art('boba'), '手搖評價', nd ? `${nd} 杯・${drinkShops().length} 家店` : '記錄喝過的品項好不好喝')}
     <a class="drawer-link" href="#/settings" data-act="menuGo">${I.settings}<span>設定與備份</span></a>
-    ${SYNC.on ? `<a class="drawer-link" href="#/settings" data-act="menuGo"><span class="drawer-emoji">👥</span><span>共用筆記本</span><span class="sync-state ${syncState().cls}">${syncState().text}</span></a>` : ''}`;
+    ${SYNC.on ? `<a class="drawer-link" href="#/settings" data-act="menuGo"><span class="drawer-emoji">${icon('people')}</span><span>共用筆記本</span><span class="sync-state ${syncState().cls}">${syncState().text}</span></a>` : ''}`;
 }
 function layout(v) {
   if (/^drinks/.test(v.tab)) S.ui.mode = 'drink';
@@ -1421,7 +1421,7 @@ function render() {
   let v;
   try { v = route(parts, query); } catch (e) {
     console.error(e);
-    v = { title: '發生錯誤', back: '#/countries', body: `<div class="empty"><div class="empty-icon">⚠️</div><p>${esc(e.message)}</p></div>` };
+    v = { title: '發生錯誤', back: '#/countries', body: `<div class="empty"><div class="empty-icon">${icon('warn')}</div><p>${esc(e.message)}</p></div>` };
   }
   $('#app').innerHTML = layout(v);
   currentKey = key;
@@ -1611,10 +1611,10 @@ async function gSearch(query) {
  * Google 每個計費項目每月各有免費次數，美西時間每月 1 號午夜歸零。
  * 打字建議：最後有選建議就不收費，沒選的那幾次才算 */
 const GQ = [
-  { id: 'text', icon: '🔍', name: '按「搜尋」', short: '搜尋', free: 1000 },
-  { id: 'near', icon: '📍', name: '找附近', short: '找附近', free: 1000 },
-  { id: 'details', icon: '📥', name: '帶入／更新 Google 資料', short: '帶入資料', free: 1000 },
-  { id: 'ac', icon: '⌨️', name: '打字建議（沒選的才算）', short: '打字建議', free: 10000 },
+  { id: 'text', ic: 'search', icon: '🔍', name: '按「搜尋」', short: '搜尋', free: 1000 },
+  { id: 'near', ic: 'pin', icon: '📍', name: '找附近', short: '找附近', free: 1000 },
+  { id: 'details', ic: 'download', icon: '📥', name: '帶入／更新 Google 資料', short: '帶入資料', free: 1000 },
+  { id: 'ac', ic: 'keyboard', icon: '⌨️', name: '打字建議（沒選的才算）', short: '打字建議', free: 10000 },
 ];
 const gMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
 let GU = null, guTimer = 0;
@@ -1667,16 +1667,16 @@ function gUsageHTML() {
   const d = t.since ? new Date(t.since) : null;
   const note = shared
     ? `同一個分享碼、用同一把金鑰的裝置會一起算（每台都要更新到新版、用過 Google 才會出現）。${t.diffKey ? `另有 ${t.diffKey} 台用不同的金鑰，免費額度分開算，沒有加進來。` : ''}`
-    : t.st === 'rules' ? '⚠️ 要跟共用筆記本的裝置一起算，需要先更新 Firebase 的規則；目前只算這支手機。'
+    : t.st === 'rules' ? icon('warn') + ' 要跟共用筆記本的裝置一起算，需要先更新 Firebase 的規則；目前只算這支手機。'
       : t.st === 'loading' ? '正在讀取共用裝置的用量…目前先顯示這支手機。'
         : t.st === 'other' ? '暫時讀不到共用裝置的用量，目前只算這支手機。'
           : '只算這支手機；別的裝置也用同一把金鑰的話要加起來。';
   return `<div class="g-usage">
-    <div class="g-usage-head"><b>📈 本月免費額度</b><span>${shared ? `共用 ${t.devs} 台合計` : '這支手機'}</span></div>
+    <div class="g-usage-head"><b>${icon('trend')} 本月免費額度</b><span>${shared ? `共用 ${t.devs} 台合計` : '這支手機'}</span></div>
     ${GQ.map(q => {
       const used = t.sum[q.id], left = q.free - used;
       return `<div class="g-usage-row ${left <= 0 ? 'over' : left <= q.free / 10 ? 'low' : ''}">
-        <div class="g-usage-top"><span>${q.icon} ${q.name}</span><b>${left > 0 ? `剩 ${fmtNum(left)} 次` : `超過 ${fmtNum(-left)} 次`}</b></div>
+        <div class="g-usage-top"><span>${iconOf(q)} ${q.name}</span><b>${left > 0 ? `剩 ${fmtNum(left)} 次` : `超過 ${fmtNum(-left)} 次`}</b></div>
         <div class="g-usage-bar"><i style="width:${Math.min(100, used / q.free * 100).toFixed(1)}%"></i></div>
         <small>已用 ${fmtNum(used)}${t.devs > 1 ? `（這支 ${fmtNum(t.mine[q.id])}）` : ''}／免費 ${fmtNum(q.free)}</small>
       </div>`;
@@ -1690,7 +1690,7 @@ function gLowHTML() {
   const { sum } = gTotals();
   const low = GQ.filter(q => q.free - sum[q.id] <= q.free / 10);
   if (!low.length) return '';
-  return `<p class="g-low small">⚠️ 本月免費次數快用完：${low.map(q => `${q.short}剩 ${fmtNum(Math.max(0, q.free - sum[q.id]))} 次`).join('、')}（<a href="#/settings">看用量</a>）</p>`;
+  return `<p class="g-low small">${icon('warn')} 本月免費次數快用完：${low.map(q => `${q.short}剩 ${fmtNum(Math.max(0, q.free - sum[q.id]))} 次`).join('、')}（<a href="#/settings">看用量</a>）</p>`;
 }
 
 /* ---------- 定位：找附近的地點 ---------- */
@@ -2320,13 +2320,13 @@ const ACT = {
     const id = esc(l.id);
     openSheet(`<h3 class="sheet-title">${esc(l.name)}</h3>
       <div class="menu">
-        <button class="menu-item" data-act="editListInfo" data-id="${id}">✏️ 編輯名稱、目的地、日期</button>
-        <button class="menu-item" data-act="addFromTpl" data-id="${id}">🧩 從範本加入項目</button>
-        <button class="menu-item" data-act="uncheckAll" data-id="${id}">↺ 全部取消勾選（下次再用）</button>
-        <button class="menu-item" data-act="shareList" data-id="${id}">📤 分享／複製成文字</button>
+        <button class="menu-item" data-act="editListInfo" data-id="${id}">${icon('pencil')} 編輯名稱、目的地、日期</button>
+        <button class="menu-item" data-act="addFromTpl" data-id="${id}">${icon('puzzle')} 從範本加入項目</button>
+        <button class="menu-item" data-act="uncheckAll" data-id="${id}">${icon('undo')} 全部取消勾選（下次再用）</button>
+        <button class="menu-item" data-act="shareList" data-id="${id}">${icon('share')} 分享／複製成文字</button>
         <button class="menu-item" data-act="dupList" data-id="${id}">⧉ 複製這份清單</button>
-        <button class="menu-item" data-act="saveAsTpl" data-id="${id}">💾 另存為範本</button>
-        <button class="menu-item danger" data-act="delList" data-id="${id}">🗑 刪除清單</button>
+        <button class="menu-item" data-act="saveAsTpl" data-id="${id}">${icon('save')} 另存為範本</button>
+        <button class="menu-item danger" data-act="delList" data-id="${id}">${icon('trash')} 刪除清單</button>
       </div>`);
   },
   editListInfo(el) {
@@ -2564,8 +2564,8 @@ const CHG = {
     const hasDrinks = Array.isArray(d.drinks);   // 舊版備份沒有這個欄位
     const hasTrips = Array.isArray(d.trips);
     const mode = await choiceDialog('匯入備份', `備份檔內有 ${d.places.length} 個地點、${(d.lists || []).length} 份行李清單${hasTrips ? `、${d.trips.length} 本旅遊手冊` : ''}${hasDrinks ? `、${d.drinks.length} 杯手搖評價` : ''}。要怎麼匯入？${!hasDrinks && S.data.drinks.length ? '<br>這份備份沒有手搖評價，目前的手搖紀錄會保留。' : ''}${SYNC.on ? '<br>目前正在共用，匯入的內容也會同步給對方；共用中只能用「合併」，要完全還原請先停止共用。' : ''}`, [
-      { v: 'merge', label: '🔀 合併：保留目前資料，加入備份內容', cls: 'primary' },
-      ...(SYNC.on ? [] : [{ v: 'replace', label: '♻️ 取代：刪除目前資料，完全還原成備份', cls: 'danger' }]),
+      { v: 'merge', label: icon('merge') + ' 合併：保留目前資料，加入備份內容', cls: 'primary' },
+      ...(SYNC.on ? [] : [{ v: 'replace', label: icon('cycle') + ' 取代：刪除目前資料，完全還原成備份', cls: 'danger' }]),
     ]);
     if (!mode) return;
     const incoming = normalizeData(d);
