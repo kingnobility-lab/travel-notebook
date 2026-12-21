@@ -1,5 +1,5 @@
 /* 旅遊筆記本 — Service Worker：讓 APP 可以離線開啟 */
-const CACHE = 'travel-notebook-v17';
+const CACHE = 'travel-notebook-v18';
 const ASSETS = [
   './',
   './index.html',

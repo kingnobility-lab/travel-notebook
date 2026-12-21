@@ -2633,7 +2633,13 @@ async function init() {
   window.addEventListener('hashchange', render);
   render();
 
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush().then(() => SYNC.now()); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush().then(() => SYNC.now());
+    else checkUpdate();
+  });
+  window.addEventListener('hashchange', reloadIfIdle);
+  checkUpdate();
+  if (sessionStorage.getItem('tn-updated')) { sessionStorage.removeItem('tn-updated'); setTimeout(() => toast('已自動更新到最新版 ✓'), 400); }
   window.addEventListener('pagehide', flush);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; if (location.hash === '#/settings') rerender(); });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -2642,4 +2648,27 @@ async function init() {
     navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW 註冊失敗', err));
   }
 }
+/* ---------- 有新版就自動更新 ----------
+ * APP 一直開在背景時，用的還是舊程式（舊版會把新欄位弄丟）。
+ * 從背景切回來時看一下網站上的版本，不一樣就在沒有編輯東西的時候重新載入 */
+const VER = { boot: '', at: 0, stale: false };
+async function checkUpdate() {
+  if (!/^https?:$/.test(location.protocol) || VER.stale || Date.now() - VER.at < 60000) return;
+  VER.at = Date.now();
+  try {
+    const r = await fetch('sw.js?v=' + Date.now(), { cache: 'no-store' });
+    const m = r.ok && /CACHE\s*=\s*'([^']+)'/.exec(await r.text());
+    if (!m) return;
+    if (!VER.boot) VER.boot = m[1];
+    else if (m[1] !== VER.boot) { VER.stale = true; reloadIfIdle(); }
+  } catch (e) { /* 離線就下次再查 */ }
+}
+function reloadIfIdle() {
+  if (!VER.stale || document.visibilityState !== 'visible') return;
+  const a = document.activeElement;
+  if (S.form || S.sheet || S.lb || S.ui.listEdit || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;   // 正在編輯就等離開再更新
+  VER.stale = false;
+  flush().then(() => { sessionStorage.setItem('tn-updated', '1'); location.reload(); });
+}
+
 init();

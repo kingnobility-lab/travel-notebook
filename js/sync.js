@@ -32,6 +32,8 @@ const SY = {
   ready: false, status: 'off', err: '', pending: false, inflight: 0, lastOk: 0,
   gen: 0, timer: 0, saveTimer: 0, renderTimer: 0, shown: '',
   nh: new Map(),   // 雲端版本 → 用這版 APP 正規化後的版本（快取）
+  echoed: new Set(),   // 這次開啟已經補傳過完整版本的項目（被舊版 APP 拿掉欄位的）
+  echoWarned: false,
 };
 
 /* ---------- 小工具 ---------- */
@@ -134,6 +136,7 @@ async function startSync() {
   SY.pending = false;
   SY.remote.clear();
   SY.flying.clear();
+  SY.echoed.clear();
   SY.base = { ...SY.acked };
   setSyncStatus('loading');
   try { await loadFB(); } catch (e) {
@@ -181,6 +184,19 @@ function normHash(R) {
   SY.nh.set(R.h, h);
   return h;
 }
+/* 雲端這筆是不是舊版 APP 的「回音」：舊版收到新版的資料時，會拿掉不認得的欄位（例如完全不推薦）
+ * 再傳回雲端。這種版本的內容、修改時間都跟本機一樣，只是少了欄位，不該拿來蓋掉本機 */
+function isSubset(r, l) {
+  if (Array.isArray(r)) return Array.isArray(l) && r.length === l.length && r.every((x, i) => isSubset(x, l[i]));
+  if (r && typeof r === 'object') return !!l && typeof l === 'object' && !Array.isArray(l) && Object.keys(r).every(k => isSubset(r[k], l[k]));
+  return r === l;
+}
+function isLossyEcho(R, lj) {
+  try {
+    const r = JSON.parse(R.j), l = JSON.parse(lj);
+    return !!r && typeof r === 'object' && !!r.updatedAt && r.updatedAt === l.updatedAt && isSubset(r, l);
+  } catch (e) { return false; }
+}
 function reconcile() {
   clearTimeout(SY.timer);
   if (!SY.code || !SY.ready || !S.data) return;
@@ -198,6 +214,13 @@ function reconcile() {
     if (lv === R.h || (lv !== null && R.h !== null && lv === normHash(R))) {
       SY.base[k] = R.h;
       if (!R.local && SY.acked[k] !== R.h) { SY.acked[k] = R.h; ackDirty = true; }
+      continue;
+    }
+    if (lv !== null && R.h !== null && isLossyEcho(R, lj)) {
+      // 保留本機的完整版本。每次開啟最多補傳一次，免得跟還開著的舊版 APP 來回互蓋
+      SY.base[k] = lv;
+      if (!SY.echoed.has(k)) { SY.echoed.add(k); pushes.push({ k, kind: L.kind, lj, lv, u: L.it.updatedAt }); }
+      else if (!SY.echoWarned) { SY.echoWarned = true; toast('共用的另一台裝置還在用舊版 APP，會把新欄位（例如完全不推薦）拿掉。已保留你這邊的資料；請對方把 APP 完全關掉再打開', 9000); }
       continue;
     }
     let act;
