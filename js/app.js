@@ -361,11 +361,12 @@ function searchLinks(p) {
 }
 
 /* ---------- 共用元件 ---------- */
-function starsHTML(r, size = '') {
+/* struck：完全不推薦，用一條紅線把星星全部劃掉 */
+function starsHTML(r, size = '', struck = false) {
   r = Number(r) || 0;
   let s = '';
   for (let i = 1; i <= 5; i++) s += `<span class="${i <= r ? 'on' : ''}">★</span>`;
-  return `<span class="stars ${size}" aria-label="${r} 顆星">${s}</span>`;
+  return `<span class="stars ${size}${struck ? ' struck' : ''}" aria-label="${struck ? '完全不推薦' : `${r} 顆星`}">${s}</span>`;
 }
 function placeCard(p, o = {}) {
   const cat = catOf(p.category);
@@ -376,17 +377,22 @@ function placeCard(p, o = {}) {
   const meta = [cat.name, o.hideCountry ? '' : `${c.flag} ${c.name}`, o.hideRegion ? '' : [p.region, p.district].filter(Boolean).join(' ')].filter(Boolean).map(esc).join(' · ');
   const ext = bestExtRating(p);
   const status = isVisited(p)
-    ? `${p.rating ? starsHTML(p.rating, 'sm') : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}${p.notRec ? '<span class="badge bad">👎 完全不推薦</span>' : ''}`
+    ? `${p.rating || p.notRec ? starsHTML(p.rating, 'sm', p.notRec) : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}${p.notRec ? '<span class="badge bad">👎 完全不推薦</span>' : ''}`
     : '<span class="badge wish">♡ 想去</span>';
   return `<a class="row place-row" href="#/place/${esc(p.id)}">${thumb}
     <span class="row-main"><b>${esc(p.name)}</b><small>${meta}</small>
       <span class="row-sub">${status}${ext ? `<span class="ext-chip">${esc(ext.label)} ★${esc(ext.text)}</span>` : ''}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ''}
     </span>${I.chevR}</a>`;
 }
+/* 評分旁的文字：完全不推薦時優先顯示 */
+const rateTextHTML = (rating, notRec, empty) => notRec ? '<span class="rating-text bad">完全不推薦</span>' : `<span class="rating-text">${RATING_WORDS[rating] || empty}</span>`;
+/* 可以點的星星（表單、「我去過了」視窗）；完全不推薦時劃掉 */
+const starBtnsHTML = (rating, notRec, attrs) => `<span class="star-btns${notRec ? ' struck' : ''}">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= rating ? 'on' : ''}" ${attrs(i)} aria-label="${i} 星">★</button>`).join('')}</span>`;
 /* 推薦：👍 推薦給朋友／👎 完全不推薦，只能選一個，再點一次取消 */
 const recPickHTML = (cur, act) => `<div class="rec-pick" role="group" aria-label="推薦">
   <button type="button" class="rec-btn yes${cur === 'rec' ? ' on' : ''}" data-act="${act}" data-v="rec" aria-pressed="${cur === 'rec'}">👍 推薦給朋友</button>
   <button type="button" class="rec-btn no${cur === 'no' ? ' on' : ''}" data-act="${act}" data-v="no" aria-pressed="${cur === 'no'}">👎 完全不推薦</button></div>`;
+const mvStarsInner = () => starBtnsHTML(S.mv.rating, S.mv.rec === 'no', i => `data-act="mvStar" data-v="${i}"`) + rateTextHTML(S.mv.rating, S.mv.rec === 'no', '點星星評分');
 const fabHTML = (href, label = '新增地點') => `<a class="fab" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
 const segBtn = (key, val, cur, label, n) => `<button class="seg-btn ${cur === val ? 'on' : ''}" data-act="setFilter" data-k="${key}" data-v="${val}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
 const notFound = () => ({ title: '找不到', back: '#/countries', body: '<div class="empty"><div class="empty-icon">🧐</div><h2>找不到這個頁面</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/countries">回首頁</a></div>' });
@@ -806,7 +812,7 @@ function viewPlace(id) {
       ${visited ? `
       <section class="card pad">
         <h3 class="card-title">我的評價</h3>
-        <div class="my-rating">${starsHTML(p.rating, 'lg')}<span class="rating-text">${p.rating ? RATING_WORDS[p.rating] : '尚未評分'}</span></div>
+        <div class="my-rating">${starsHTML(p.rating, 'lg', p.notRec)}${rateTextHTML(p.rating, p.notRec, '尚未評分')}</div>
         ${p.visitDate ? `<p class="muted small icon-line">${I.calendar} 造訪於 ${fmtDate(p.visitDate)}</p>` : ''}
         ${p.notes ? `<p class="notes">${esc(p.notes)}</p>` : '<p class="muted">還沒寫心得，點右上角「編輯」補上吧。</p>'}
       </section>` : `
@@ -1009,8 +1015,8 @@ function viewPlaceForm(id, q) {
       ${visited ? `
       <section class="card pad">
         <h3 class="card-title">我的評價</h3>
-        <div class="star-input">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= f.rating ? 'on' : ''}" data-act="formSet" data-k="rating" data-v="${i}" aria-label="${i} 星">★</button>`).join('')}
-          <span class="rating-text">${RATING_WORDS[f.rating] || '點星星評分'}</span></div>
+        <div class="star-input">${starBtnsHTML(f.rating, f.notRec, i => `data-act="formSet" data-k="rating" data-v="${i}"`)}
+          ${rateTextHTML(f.rating, f.notRec, '點星星評分')}</div>
         ${recPickHTML(f.recommend ? 'rec' : f.notRec ? 'no' : '', 'formRec')}
         <label class="field"><span>造訪日期</span><input type="date" data-bind="visitDate" value="${esc(f.visitDate)}"></label>
         <label class="field"><span>心得評論</span><textarea data-bind="notes" rows="5" placeholder="好吃嗎？值得去嗎？有什麼小撇步？">${esc(f.notes)}</textarea></label>
@@ -1814,7 +1820,7 @@ const ACT = {
     if (!p) return;
     S.mv = { rating: 0, rec: '' };
     openSheet(`<h3 class="sheet-title">去過「${esc(p.name)}」了！</h3>
-      <div class="star-input" id="mvStars">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-act="mvStar" data-v="${i}" aria-label="${i} 星">★</button>`).join('')}<span class="rating-text">點星星評分</span></div>
+      <div class="star-input" id="mvStars">${mvStarsInner()}</div>
       <div id="mvRec">${recPickHTML('', 'mvRec')}</div>
       <label class="field"><span>造訪日期</span><input type="date" id="mvDate" value="${localDate()}"></label>
       <label class="field"><span>心得評論</span><textarea id="mvNotes" rows="4" placeholder="好吃嗎？值得去嗎？">${esc(p.notes)}</textarea></label>
@@ -1823,10 +1829,9 @@ const ACT = {
   mvStar(el) {
     const v = Number(el.dataset.v);
     S.mv.rating = S.mv.rating === v ? 0 : v;
-    $$('#mvStars button').forEach((b, i) => b.classList.toggle('on', i < S.mv.rating));
-    $('#mvStars .rating-text').textContent = RATING_WORDS[S.mv.rating] || '點星星評分';
+    $('#mvStars').innerHTML = mvStarsInner();
   },
-  mvRec(el) { S.mv.rec = S.mv.rec === el.dataset.v ? '' : el.dataset.v; $('#mvRec').innerHTML = recPickHTML(S.mv.rec, 'mvRec'); },
+  mvRec(el) { S.mv.rec = S.mv.rec === el.dataset.v ? '' : el.dataset.v; $('#mvRec').innerHTML = recPickHTML(S.mv.rec, 'mvRec'); $('#mvStars').innerHTML = mvStarsInner(); },
   mvSave(el) {
     const p = placeById(el.dataset.id);
     if (!p) return;

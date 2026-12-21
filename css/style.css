@@ -766,3 +766,16 @@ button.share-code { cursor: pointer; }
 }
 .rec-btn.yes.on { background: var(--rec-weak); border-color: var(--rec); color: var(--rec); }
 .rec-btn.no.on { background: var(--danger-weak); border-color: var(--danger); color: var(--danger); }
+
+/* ---------- 完全不推薦：一條紅線把星星全部劃掉 ---------- */
+.star-btns { display: inline-flex; align-items: center; gap: 2px; }
+.stars.struck, .star-btns.struck { position: relative; }
+.stars.struck > span, .star-btns.struck button { opacity: .6; }
+.stars.struck::after, .star-btns.struck::after {
+  content: ''; position: absolute; left: -3px; right: -3px; top: 50%;
+  height: 2px; margin-top: -1px; border-radius: 2px;
+  background: var(--danger); pointer-events: none;
+}
+.stars.lg.struck::after { height: 3px; margin-top: -1.5px; }
+.star-btns.struck::after { height: 3px; margin-top: -1.5px; }
+.rating-text.bad { color: var(--danger); }
