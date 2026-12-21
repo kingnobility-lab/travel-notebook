@@ -1,0 +1,26 @@
+rules_version = '2';
+// 旅遊筆記本「共用筆記本」用的 Firestore 規則：
+// 只有知道 8 碼分享碼的人能讀寫那本筆記本，不能列出別人的分享碼，也不能整本刪除。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isCode(c) {
+      return c.matches('^[A-HJ-NP-Z2-9]{8}$');
+    }
+    match /books/{code} {
+      allow get: if isCode(code);
+      allow create: if isCode(code)
+        && request.resource.data.keys().hasOnly(['app', 'v', 'createdAt']);
+      match /items/{key} {
+        allow read: if isCode(code);
+        allow create, update: if isCode(code)
+          && key.size() <= 200
+          && request.resource.data.keys().hasOnly(['k', 'j', 'u', 'd'])
+          && request.resource.data.k in ['place', 'list', 'drink']
+          && request.resource.data.j is string
+          && request.resource.data.j.size() <= 300000
+          && request.resource.data.u is number
+          && request.resource.data.d is bool;
+      }
+    }
+  }
+}

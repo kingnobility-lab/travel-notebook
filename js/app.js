@@ -163,6 +163,7 @@ function save() { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 250); }
 async function flush() {
   clearTimeout(saveTimer);
   try { await DB.set('data', S.data); } catch (e) { console.error(e); toast('儲存失敗：' + e.message); }
+  SYNC.schedule();
 }
 const touch = o => { if (o) o.updatedAt = Date.now(); save(); };
 
@@ -1139,13 +1140,15 @@ function viewSettings() {
         </div>
       </section>
 
+      ${syncCardHTML()}
+
       ${S.installEvt ? `<section class="card pad install-card"><h3 class="card-title">📲 安裝成 APP</h3>
         <p class="muted small">安裝後可以從桌面／主畫面直接開啟，離線也能使用。</p>
         <button class="btn primary" data-act="install">安裝</button></section>` : ''}
 
       <section class="card pad">
         <h3 class="card-title">💾 備份與還原</h3>
-        <p class="muted small">所有資料只儲存在「這台裝置的這個瀏覽器」裡。建議定期匯出備份；換手機、換電腦時用匯入還原。</p>
+        <p class="muted small">${SYNC.on ? '共用的資料也會存在雲端，但照片只在這台裝置裡。' : '所有資料只儲存在「這台裝置的這個瀏覽器」裡。'}建議定期匯出備份；換手機、換電腦時用匯入還原。</p>
         <div class="btn-row">
           <button class="btn primary" data-act="exportData">${I.download} 匯出備份</button>
           <label class="btn ghost">${I.upload} 匯入備份<input type="file" accept=".json,application/json" data-chg="importData" hidden></label>
@@ -1215,7 +1218,8 @@ function menuHTML() {
   return `<div class="drawer-head"><h2>選單</h2><button class="icon-btn" data-act="closeSheet" aria-label="關閉選單">${I.x}</button></div>
     ${card('travel', '#/countries', '🧭', '旅遊足跡', st.total ? `去過 ${st.visited}・想去 ${st.wish}` : '去過的、想去的地方')}
     ${card('drink', '#/drinks', '🧋', '手搖評價', nd ? `${nd} 杯・${drinkShops().length} 家店` : '記錄喝過的品項好不好喝')}
-    <a class="drawer-link" href="#/settings" data-act="menuGo">${I.settings}<span>設定與備份</span></a>`;
+    <a class="drawer-link" href="#/settings" data-act="menuGo">${I.settings}<span>設定與備份</span></a>
+    ${SYNC.on ? `<a class="drawer-link" href="#/settings" data-act="menuGo"><span class="drawer-emoji">👥</span><span>共用筆記本</span><span class="sync-state ${syncState().cls}">${syncState().text}</span></a>` : ''}`;
 }
 function layout(v) {
   if (/^drinks/.test(v.tab)) S.ui.mode = 'drink';
@@ -1256,6 +1260,7 @@ function route(parts, q) {
       if (parts[2] === 'edit') return viewDrinkForm(parts[1], q);
       return viewDrink(parts[1]);
     case 'settings': return viewSettings();
+    case 'join': return viewJoin(parts[1]);
     default: return notFound();
   }
 }
@@ -2117,7 +2122,9 @@ const ACT = {
     toast('備份檔已下載，請妥善保存（金鑰不會包含在備份中）', 4000);
   },
   async clearAll() {
-    if (!(await confirmDialog('所有地點、行李清單、手搖評價、照片都會被刪除，<b>無法復原</b>。建議先匯出備份。', { title: '清除所有資料', ok: '全部刪除', danger: true }))) return;
+    const shared = SYNC.on ? '<br>這支手機會先停止共用，雲端的共用筆記本和對方的資料不受影響。' : '';
+    if (!(await confirmDialog(`這支手機上所有地點、行李清單、手搖評價、照片都會被刪除，<b>無法復原</b>。建議先匯出備份。${shared}`, { title: '清除所有資料', ok: '全部刪除', danger: true }))) return;
+    if (SYNC.on) await SYNC.stop();
     await DB.clearAll();
     photoCache.forEach(u => URL.revokeObjectURL(u));
     photoCache.clear();
@@ -2205,9 +2212,9 @@ const CHG = {
     const d = payload && payload.data;
     if (!payload || payload.app !== 'travel-notebook' || !d || !Array.isArray(d.places)) { toast('這不是旅遊筆記本的備份檔'); return; }
     const hasDrinks = Array.isArray(d.drinks);   // 舊版備份沒有這個欄位
-    const mode = await choiceDialog('匯入備份', `備份檔內有 ${d.places.length} 個地點、${(d.lists || []).length} 份行李清單${hasDrinks ? `、${d.drinks.length} 杯手搖評價` : ''}。要怎麼匯入？${!hasDrinks && S.data.drinks.length ? '<br>這份備份沒有手搖評價，目前的手搖紀錄會保留。' : ''}`, [
+    const mode = await choiceDialog('匯入備份', `備份檔內有 ${d.places.length} 個地點、${(d.lists || []).length} 份行李清單${hasDrinks ? `、${d.drinks.length} 杯手搖評價` : ''}。要怎麼匯入？${!hasDrinks && S.data.drinks.length ? '<br>這份備份沒有手搖評價，目前的手搖紀錄會保留。' : ''}${SYNC.on ? '<br>目前正在共用，匯入的內容也會同步給對方；共用中只能用「合併」，要完全還原請先停止共用。' : ''}`, [
       { v: 'merge', label: '🔀 合併：保留目前資料，加入備份內容', cls: 'primary' },
-      { v: 'replace', label: '♻️ 取代：刪除目前資料，完全還原成備份', cls: 'danger' },
+      ...(SYNC.on ? [] : [{ v: 'replace', label: '♻️ 取代：刪除目前資料，完全還原成備份', cls: 'danger' }]),
     ]);
     if (!mode) return;
     const incoming = normalizeData(d);
@@ -2319,6 +2326,8 @@ Object.assign(ACT, DRINK_ACT);
 Object.assign(LIVE, DRINK_LIVE);
 Object.assign(CHG, DRINK_CHG);
 Object.assign(SUBMIT, DRINK_SUBMIT);
+/* 共用筆記本的動作（js/sync.js） */
+Object.assign(ACT, SYNC_ACT);
 
 /* ============================================================
  * 事件委派
@@ -2382,10 +2391,11 @@ async function init() {
   window.addEventListener('hashchange', render);
   render();
 
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush().then(() => SYNC.now()); });
   window.addEventListener('pagehide', flush);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; if (location.hash === '#/settings') rerender(); });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  SYNC.init();
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW 註冊失敗', err));
   }

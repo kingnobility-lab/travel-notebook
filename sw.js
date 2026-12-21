@@ -1,5 +1,5 @@
 /* 旅遊筆記本 — Service Worker：讓 APP 可以離線開啟 */
-const CACHE = 'travel-notebook-v10';
+const CACHE = 'travel-notebook-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const ASSETS = [
   './js/data.js',
   './js/db.js',
   './js/drinks.js',
+  './js/sync.js',
   './js/app.js',
   './manifest.webmanifest',
   './icons/icon.svg',
@@ -15,6 +16,7 @@ const ASSETS = [
   './icons/apple-touch-icon.png',
 ];
 const FONT_HOST = 'cdn.jsdelivr.net';
+const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/';   // 共用功能的程式庫（網址含版本號，內容不會變）
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -46,8 +48,8 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // 國旗字型：快取優先
-  if (url.hostname === FONT_HOST) {
+  // 國旗字型、Firebase 程式庫：快取優先
+  if (url.hostname === FONT_HOST || req.url.startsWith(FIREBASE_SDK)) {
     e.respondWith(
       caches.match(req).then(hit => hit || fetch(req).then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }

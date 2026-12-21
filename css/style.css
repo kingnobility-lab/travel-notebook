@@ -715,3 +715,18 @@ input[type=date] { min-width: 0; }
 
 img.missing { visibility: hidden; }
 .boot { display: grid; place-items: center; min-height: 100vh; font-size: 48px; }
+
+/* ---------- 共用筆記本 ---------- */
+.sync-state { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--card-2); color: var(--muted); font-size: 12px; font-weight: 650; vertical-align: 2px; white-space: nowrap; }
+.sync-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.sync-state.ok { background: var(--visited-weak); color: var(--visited); border-color: transparent; }
+.sync-state.busy { background: var(--wish-weak); color: var(--wish); border-color: transparent; }
+.sync-state.err { background: var(--danger-weak); color: var(--danger); border-color: transparent; }
+.drawer-link .sync-state { margin-left: auto; }
+.drawer-emoji { width: 22px; text-align: center; font-size: 19px; line-height: 1; }
+.share-code { display: block; width: 100%; margin: 4px 0 10px; padding: 14px 12px; border: 2px dashed var(--line); border-radius: 14px; background: var(--card-2); color: var(--text); font: 800 30px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .12em; text-align: center; }
+button.share-code { cursor: pointer; }
+.sync-err { margin: 0 0 4px; padding: 8px 12px; border-radius: 10px; background: var(--danger-weak); color: var(--danger); font-size: 13.5px; }
+.sync-err.off { background: var(--card-2); color: var(--muted); }
+.sync-card.center { padding-top: 24px; }
+.sync-card.center p { margin: 8px auto; max-width: 420px; text-wrap: balance; }
