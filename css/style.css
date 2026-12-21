@@ -1144,3 +1144,14 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow
 .tl-item.done .tl-card b, .cl-item.done .cl-text { text-decoration-color: color-mix(in srgb, var(--ink) 70%, transparent); text-decoration-thickness: 2px; }
 .trip-head .hero-art { width: 84px; height: 84px; }
 .hero { margin-bottom: 18px; }
+
+/* ---------- 手繪小圖示（類別、記帳分類、還沒選國家的地球） ---------- */
+.ic { display: inline-block; flex: none; width: 1.3em; height: 1.3em; line-height: 0; vertical-align: -.32em; }
+.ic svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chip .ic, .badge .ic { width: 1.45em; height: 1.45em; margin: -3px 0; }
+.cat-btn .ic { width: 36px; height: 36px; margin-bottom: 2px; }
+.thumb-emoji .ic { width: 38px; height: 38px; }
+.place-cover .ic { width: 104px; height: 104px; }
+.exp-ic .ic { width: 30px; height: 30px; }
+.cb-name .ic { width: 20px; height: 20px; }
+.input-flag > span .ic { width: 32px; height: 32px; vertical-align: middle; }

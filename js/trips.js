@@ -30,13 +30,13 @@ const TRANSPORTS = [
 const TRANSPORT_MAP = Object.fromEntries(TRANSPORTS.map(t => [t.id, t]));
 const transportOf = v => TRANSPORT_MAP[v] || { id: v, icon: '➡️', name: v };
 const EXP_CATS = [
-  { id: 'food', icon: '🍜', name: '餐飲' },
-  { id: 'stay', icon: '🏨', name: '住宿' },
-  { id: 'ticket', icon: '🎫', name: '門票' },
-  { id: 'traffic', icon: '🚃', name: '交通' },
-  { id: 'shop', icon: '🛍️', name: '購物' },
-  { id: 'gift', icon: '🎁', name: '伴手禮' },
-  { id: 'other', icon: '💸', name: '其他' },
+  { id: 'food', ic: 'food', icon: '🍜', name: '餐飲' },
+  { id: 'stay', ic: 'lodging', icon: '🏨', name: '住宿' },
+  { id: 'ticket', ic: 'ticket', icon: '🎫', name: '門票' },
+  { id: 'traffic', ic: 'train', icon: '🚃', name: '交通' },
+  { id: 'shop', ic: 'shopping', icon: '🛍️', name: '購物' },
+  { id: 'gift', ic: 'gift', icon: '🎁', name: '伴手禮' },
+  { id: 'other', ic: 'coins', icon: '💸', name: '其他' },
 ];
 const EXP_CAT_MAP = Object.fromEntries(EXP_CATS.map(c => [c.id, c]));
 const expCatOf = c => EXP_CAT_MAP[c] || { id: c, icon: '🏷️', name: c };   // 自行輸入的分類
@@ -480,7 +480,7 @@ function expRow(t, e) {
   const sub = [ci.name, e.payer && `${e.payer} 付`, !e.split && '個人'].filter(Boolean).join(' · ');
   const r = rateOf(t, e.cur);
   const approx = e.cur !== t.home && r ? `≈ ${fmtMoney(e.amount * r, t.home, true)}` : '';
-  return `<a class="row exp-row" href="#/trip/${esc(t.id)}/exp/${esc(e.id)}"><span class="exp-ic">${ci.icon}</span>
+  return `<a class="row exp-row" href="#/trip/${esc(t.id)}/exp/${esc(e.id)}"><span class="exp-ic">${iconOf(ci)}</span>
     <span class="row-main"><b>${esc(e.title || ci.name)}</b><small>${esc(sub)}</small></span>
     <span class="list-right"><b>${fmtMoney(e.amount, e.cur)}</b>${approx ? `<small>${approx}</small>` : ''}</span></a>`;
 }
@@ -511,7 +511,7 @@ function viewTripMoney(t) {
   const catCard = cats.length ? `<section class="card pad"><h3 class="card-title">📊 分類</h3><div class="cat-bars">${cats.map(([c, v]) => {
     const ci = expCatOf(c);
     const pct = sum.total ? v / sum.total * 100 : 0;
-    return `<div class="cat-bar"><span class="cb-name">${ci.icon} ${esc(ci.name)}</span><span class="cb-bar"><i style="width:${pct.toFixed(1)}%"></i></span><span class="cb-val">${fmtMoney(v, sum.base, true)}</span></div>`;
+    return `<div class="cat-bar"><span class="cb-name">${iconOf(ci)} ${esc(ci.name)}</span><span class="cb-bar"><i style="width:${pct.toFixed(1)}%"></i></span><span class="cb-val">${fmtMoney(v, sum.base, true)}</span></div>`;
   }).join('')}</div></section>` : '';
   const st = settleUp(sum);
   const settle = st && sum.missing.size ? `<section class="card pad"><h3 class="card-title">👥 分帳</h3>
@@ -639,7 +639,7 @@ function viewTripForm(t) {
       <section class="card pad">
         <h3 class="card-title">🧭 基本旅遊資訊</h3>
         <label class="field"><span>旅程名稱 <em>*</em></span><input id="tName" data-bind="name" value="${esc(f.name)}" placeholder="例：東京跨年五日遊"></label>
-        <div class="field"><span>國家／地區</span><div class="input-flag"><span id="tFlag">${code ? countryInfo(code).flag : '🌐'}</span>
+        <div class="field"><span>國家／地區</span><div class="input-flag"><span id="tFlag">${code ? countryInfo(code).flag : icon('globe')}</span>
           <input data-bind="countryText" data-live="tripCountry" list="allCountries" value="${esc(f.countryText)}" placeholder="例：日本" aria-label="國家／地區"></div></div>
         <label class="field"><span>城市</span><input data-bind="city" list="tCityList" value="${esc(f.city)}" placeholder="例：東京"></label>
         <datalist id="tCityList">${regionOptions(code)}</datalist>
@@ -819,7 +819,7 @@ function viewExpForm(t, eid, q) {
       </section>
       <section class="card pad">
         <div class="field"><span>分類</span>
-          ${tPicks('cat', EXP_CATS.map(c => ({ v: c.id, label: `${c.icon} ${c.name}` })), f.cat)}
+          ${tPicks('cat', EXP_CATS.map(c => ({ v: c.id, label: `${iconOf(c)} ${c.name}` })), f.cat)}
           <input data-bind="cat" value="${EXP_CAT_MAP[f.cat] ? '' : esc(f.cat)}" placeholder="自行輸入分類，例如：藥妝、按摩" aria-label="自行輸入分類"></div>
       </section>
       <section class="card pad">
@@ -1067,7 +1067,7 @@ const TRIP_ACT = {
 const TRIP_LIVE = {
   tripCountry(el) {
     const code = resolveCountry(el.value);
-    $('#tFlag').textContent = code ? countryInfo(code).flag : '🌐';
+    $('#tFlag').innerHTML = code ? esc(countryInfo(code).flag) : icon('globe');
     $('#tCityList').innerHTML = regionOptions(code);
     const sel = $('#tCur');
     if (sel && S.form && !S.form.cur) sel.value = COUNTRY_CUR[code] || '';

@@ -379,7 +379,7 @@ function placeCard(p, o = {}) {
   const c = countryInfo(p.country);
   const thumb = p.photos.length
     ? `<img class="thumb" data-photo="${esc(p.photos[0])}" alt="">`
-    : `<span class="thumb thumb-emoji cat-${esc(p.category)}">${cat.icon}</span>`;
+    : `<span class="thumb thumb-emoji cat-${esc(p.category)}">${iconOf(cat)}</span>`;
   const meta = [cat.name, o.hideCountry ? '' : `${c.flag} ${c.name}`, o.hideRegion ? '' : [p.region, p.district].filter(Boolean).join(' ')].filter(Boolean).map(esc).join(' · ');
   const ext = bestExtRating(p);
   const status = isVisited(p)
@@ -571,7 +571,7 @@ function viewCity(code, region) {
       <div class="seg">${segBtn('cf.status', 'all', f.status, '全部', all.length)}${segBtn('cf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('cf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
       ${cats.length > 1 ? `<div class="chips">
         <button class="chip ${f.cat === 'all' ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="all">全部類別</button>
-        ${cats.map(ct => `<button class="chip ${f.cat === ct.id ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="${ct.id}">${ct.icon} ${ct.name}</button>`).join('')}
+        ${cats.map(ct => `<button class="chip ${f.cat === ct.id ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="${ct.id}">${iconOf(ct)} ${ct.name}</button>`).join('')}
       </div>` : ''}
       ${filtering ? dayCountHTML(ps.length, true) : ''}
       ${!ps.length ? (filtering ? `<div class="empty small">沒有${dayLabel()}確定有開的地點</div>`
@@ -775,7 +775,7 @@ function viewPlace(id) {
 
   const gallery = p.photos.length
     ? `<div class="gallery ${p.photos.length === 1 ? 'single' : ''}">${p.photos.map(ph => `<img data-photo="${esc(ph)}" data-act="viewPhoto" data-pid="${esc(p.id)}" data-id="${esc(ph)}" alt="">`).join('')}</div>`
-    : `<div class="place-cover cat-${esc(p.category)}"><span>${cat.icon}</span></div>`;
+    : `<div class="place-cover cat-${esc(p.category)}">${iconOf(cat)}</div>`;
 
   const lod = p.category === 'lodging' && p.lodging ? p.lodging : null;
   const range = p.google ? priceRangeText(p.google.priceRange) : '';
@@ -808,7 +808,7 @@ function viewPlace(id) {
           <span class="badge ${visited ? 'visited' : 'wish'}">${visited ? '✓ 已去過' : '♡ 想去・待評'}</span>
           ${visited && p.recommend ? '<span class="badge rec">👍 推薦</span>' : ''}
           ${visited && p.notRec ? '<span class="badge bad">👎 完全不推薦</span>' : ''}
-          <span class="badge neutral">${cat.icon} ${cat.name}</span>
+          <span class="badge neutral">${iconOf(cat)} ${cat.name}</span>
         </div>
         <h2 class="place-name">${esc(p.name)}</h2>
         <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${c.flag} ${esc(c.name)}</a>${p.region ? ` <span class="sep">›</span> <a href="${cityHref(p.country, p.region)}">${esc(p.region)}</a>` : ''}${p.district ? ` <span class="sep">›</span> ${esc(p.district)}` : ''}</p>
@@ -943,7 +943,7 @@ function gListHTML(f) {
   const rs = f.gResults;
   if (f.gNear) {
     const n = f.gNear;
-    const cats = `<div class="chips g-near-cats">${NEAR_CATS.map(c => `<button type="button" class="chip ${n.cat === c.id ? 'on' : ''}" data-act="gNearCat" data-v="${c.id}" ${dis}>${c.icon} ${c.name}</button>`).join('')}</div>`;
+    const cats = `<div class="chips g-near-cats">${NEAR_CATS.map(c => `<button type="button" class="chip ${n.cat === c.id ? 'on' : ''}" data-act="gNearCat" data-v="${c.id}" ${dis}>${iconOf(c)} ${c.name}</button>`).join('')}</div>`;
     const head = `<div class="g-near-head"><span>📍 離你 ${fmtDist(NEAR_RADIUS)}內，近的排前面</span><button type="button" data-act="gNearClose">關閉</button></div>`;
     if (!rs) return head + cats + (f.gBusy ? '<p class="muted small g-tip">搜尋中…</p>' : '');
     if (!rs.length) return `${head}${cats}<p class="muted small g-tip">附近找不到這類地點，換個分類，或直接輸入名稱搜尋。</p>`;
@@ -1018,11 +1018,11 @@ function viewPlaceForm(id, q) {
       <section class="card pad">
         <label class="field"><span>名稱 <em>*</em></span><input id="fName" data-bind="name" value="${esc(f.name)}" placeholder="例：清水寺、一蘭拉麵、XX 飯店"></label>
         <div class="field"><span>類別</span>
-          <div class="cat-grid">${CATEGORIES.map(ct => `<button type="button" class="cat-btn ${f.category === ct.id ? 'on' : ''}" data-act="formSet" data-k="category" data-v="${ct.id}"><span>${ct.icon}</span>${ct.name}</button>`).join('')}</div>
+          <div class="cat-grid">${CATEGORIES.map(ct => `<button type="button" class="cat-btn ${f.category === ct.id ? 'on' : ''}" data-act="formSet" data-k="category" data-v="${ct.id}">${iconOf(ct)}${ct.name}</button>`).join('')}</div>
         </div>
         <div class="field-row">
           <label class="field"><span>國家／地區 <em>*</em></span>
-            <span class="input-flag"><span id="countryFlag">${code ? countryInfo(code).flag : '🌐'}</span><input id="fCountry" data-bind="countryText" data-live="countryInput" list="allCountries" value="${esc(f.countryText)}" placeholder="輸入或選擇，例：日本"></span>
+            <span class="input-flag"><span id="countryFlag">${code ? countryInfo(code).flag : icon('globe')}</span><input id="fCountry" data-bind="countryText" data-live="countryInput" list="allCountries" value="${esc(f.countryText)}" placeholder="輸入或選擇，例：日本"></span>
           </label>
           <label class="field"><span>區域／城市</span><input data-bind="region" data-live="regionInput" list="regionList" value="${esc(f.region)}" placeholder="例：東京、京都"></label>
         </div>
@@ -1699,12 +1699,12 @@ const NEAR_FOOD = ['restaurant', 'meal_takeaway', 'food_court'];
 const NEAR_SIGHT = ['tourist_attraction', 'museum', 'park', 'art_gallery', 'amusement_park', 'zoo', 'aquarium', 'historical_landmark', 'national_park', 'hiking_area'];
 /* core：較早就有的類型；新類型如果 Google 不接受，就改用 core 再查一次 */
 const NEAR_CATS = [
-  { id: 'all', icon: '✨', name: '景點餐廳', types: [...NEAR_SIGHT, ...NEAR_FOOD, 'cafe'] },
-  { id: 'food', icon: '🍜', name: '美食', types: NEAR_FOOD },
-  { id: 'sight', icon: '🏛️', name: '景點', types: NEAR_SIGHT },
-  { id: 'drink', icon: '🧋', name: '飲料甜點', types: ['cafe', 'coffee_shop', 'tea_house', 'bakery', 'ice_cream_shop', 'dessert_shop'], core: ['cafe', 'coffee_shop', 'bakery', 'ice_cream_shop'] },
-  { id: 'shop', icon: '🛍️', name: '購物', types: ['shopping_mall', 'department_store', 'market'], core: ['shopping_mall', 'department_store'] },
-  { id: 'stay', icon: '🏨', name: '住宿', types: ['lodging'] },
+  { id: 'all', ic: 'spark', icon: '✨', name: '景點餐廳', types: [...NEAR_SIGHT, ...NEAR_FOOD, 'cafe'] },
+  { id: 'food', ic: 'food', icon: '🍜', name: '美食', types: NEAR_FOOD },
+  { id: 'sight', ic: 'attraction', icon: '🏛️', name: '景點', types: NEAR_SIGHT },
+  { id: 'drink', ic: 'cafe', icon: '🧋', name: '飲料甜點', types: ['cafe', 'coffee_shop', 'tea_house', 'bakery', 'ice_cream_shop', 'dessert_shop'], core: ['cafe', 'coffee_shop', 'bakery', 'ice_cream_shop'] },
+  { id: 'shop', ic: 'shopping', icon: '🛍️', name: '購物', types: ['shopping_mall', 'department_store', 'market'], core: ['shopping_mall', 'department_store'] },
+  { id: 'stay', ic: 'lodging', icon: '🏨', name: '住宿', types: ['lodging'] },
 ];
 const fmtDist = m => m == null ? '' : m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} 公尺` : `${(m / 1000).toFixed(1)} 公里`;
 function distM(a, b) {
@@ -2491,7 +2491,7 @@ const LIVE = {
   places(el) { S.ui.pf.q = el.value; const r = $('#placeResults'); r.innerHTML = placeResultsHTML(); hydratePhotos(r); },
   countryInput(el) {
     const code = resolveCountry(el.value);
-    $('#countryFlag').textContent = code ? countryInfo(code).flag : '🌐';
+    $('#countryFlag').innerHTML = code ? esc(countryInfo(code).flag) : icon('globe');
     $('#regionList').innerHTML = regionOptions(code);
     $('#districtList').innerHTML = districtOptions(code, S.form && S.form.region);
   },

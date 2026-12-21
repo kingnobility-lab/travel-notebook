@@ -66,15 +66,15 @@ const REGION_SUGGEST = {
 };
 
 const CATEGORIES = [
-  { id: 'attraction', name: '景點', icon: '🏛️' },
-  { id: 'food', name: '美食', icon: '🍜' },
-  { id: 'cafe', name: '飲料甜點', icon: '🧋' },
-  { id: 'lodging', name: '住宿', icon: '🏨' },
-  { id: 'shopping', name: '購物', icon: '🛍️' },
-  { id: 'nature', name: '自然景觀', icon: '🏞️' },
-  { id: 'activity', name: '體驗活動', icon: '🎢' },
-  { id: 'nightlife', name: '酒吧夜生活', icon: '🍸' },
-  { id: 'other', name: '其他', icon: '📍' },
+  { id: 'attraction', ic: 'attraction', name: '景點', icon: '🏛️' },
+  { id: 'food', ic: 'food', name: '美食', icon: '🍜' },
+  { id: 'cafe', ic: 'cafe', name: '飲料甜點', icon: '🧋' },
+  { id: 'lodging', ic: 'lodging', name: '住宿', icon: '🏨' },
+  { id: 'shopping', ic: 'shopping', name: '購物', icon: '🛍️' },
+  { id: 'nature', ic: 'nature', name: '自然景觀', icon: '🏞️' },
+  { id: 'activity', ic: 'activity', name: '體驗活動', icon: '🎢' },
+  { id: 'nightlife', ic: 'nightlife', name: '酒吧夜生活', icon: '🍸' },
+  { id: 'other', ic: 'other', name: '其他', icon: '📍' },
 ];
 const CATEGORY_MAP = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 
