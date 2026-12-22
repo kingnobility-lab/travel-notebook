@@ -257,7 +257,7 @@ function tripRow(t) {
   const meta = [[t.city, c && c.name].filter(Boolean).join('・'), tripDatesText(t), days && `${days} 天`].filter(Boolean).join(' · ');
   const ns = stopsOf(t.id).length;
   return `<a class="row" href="#/trip/${esc(t.id)}${ph.k === 'now' ? '/days' : ''}">
-    <span class="flag-lg">${c ? c.flag : icon('plane')}</span>
+    <span class="flag-lg">${c ? flagArt(c.code) : icon('plane')}</span>
     <span class="row-main"><b>${esc(t.name)}</b><small>${esc(meta || '還沒設定目的地和日期')}</small>
       <span class="row-sub"><span class="pill trip-${ph.k}">${ph.text}</span>${ns ? `<span class="muted small">${ns} 個行程</span>` : ''}</span></span>${I.chevR}</a>`;
 }
@@ -286,7 +286,7 @@ function viewTrips() {
     hero = `<a class="hero trip trip-next" href="#/trip/${esc(next.id)}${ph.k === 'now' ? '/days' : ''}">
       <div class="hero-top">
         <div><div class="hero-label">${ph.k === 'now' ? '旅行中' : '下一趟旅行'}</div><div class="hero-big">${big}</div></div>
-        ${art('suitcase', 'hero-art', c ? c.flag : '')}
+        ${art('suitcase', 'hero-art', c ? flagArt(c.code) : '')}
       </div>
       <div class="trip-next-name">${esc(next.name)}</div>
       <div class="trip-next-sub">${esc([tripDatesText(next), [next.city, c && c.name].filter(Boolean).join('・')].filter(Boolean).join(' · '))}</div>
@@ -317,7 +317,7 @@ function tripHeroHTML(t) {
         ${where ? `<p>${icon('pin')} ${esc(where)}</p>` : ''}
         ${t.startDate ? `<p>${icon('calendar')} ${tripDatesText(t)}</p>` : ''}
       </div>
-      ${art('suitcase', 'hero-art', c ? c.flag : '')}
+      ${art('suitcase', 'hero-art', c ? flagArt(c.code) : '')}
     </div>
     <div class="trip-facts">
       <div><small>天數</small><b>${days ? `${days} 天${nights ? ` ${nights} 夜` : ''}` : '—'}</b></div>
@@ -609,7 +609,7 @@ function viewTripSpots(t) {
     body: `${seg}
       ${ps.length ? `${sec('♡ 想去・還沒打卡', wish)}${sec('✓ 去過・已打卡', been)}` : `<div class="empty small">${art('camera', 'empty-art')}${scope === 'city' ? esc(t.city) : esc(c.name)}還沒有收藏的地點<br>
         <a class="btn ghost sm" href="${newHref}">${I.plus} 新增想去的地點</a></div>`}
-      <p class="hint">${icon('bulb')} 這裡是旅遊足跡裡 ${c.flag} ${esc(c.name)}${scope === 'city' ? `・${esc(t.city)}` : ''}的地點。按「行程」排進某一天，到了按「打卡」記下評價。</p>`,
+      <p class="hint">${icon('bulb')} 這裡是旅遊足跡裡 ${flagArt(c.code)} ${esc(c.name)}${scope === 'city' ? `・${esc(t.city)}` : ''}的地點。按「行程」排進某一天，到了按「打卡」記下評價。</p>`,
     fab: fabHTML(newHref, '新增地點'),
   });
 }
@@ -639,7 +639,7 @@ function viewTripForm(t) {
       <section class="card pad">
         <h3 class="card-title">${icon('compass')} 基本旅遊資訊</h3>
         <label class="field"><span>旅程名稱 <em>*</em></span><input id="tName" data-bind="name" value="${esc(f.name)}" placeholder="例：東京跨年五日遊"></label>
-        <div class="field"><span>國家／地區</span><div class="input-flag"><span id="tFlag">${code ? countryInfo(code).flag : icon('globe')}</span>
+        <div class="field"><span>國家／地區</span><div class="input-flag"><span id="tFlag">${code ? flagArt(code) : icon('globe')}</span>
           <input data-bind="countryText" data-live="tripCountry" list="allCountries" value="${esc(f.countryText)}" placeholder="例：日本" aria-label="國家／地區"></div></div>
         <label class="field"><span>城市</span><input data-bind="city" list="tCityList" value="${esc(f.city)}" placeholder="例：東京"></label>
         <datalist id="tCityList">${regionOptions(code)}</datalist>
@@ -1067,7 +1067,7 @@ const TRIP_ACT = {
 const TRIP_LIVE = {
   tripCountry(el) {
     const code = resolveCountry(el.value);
-    $('#tFlag').innerHTML = code ? esc(countryInfo(code).flag) : icon('globe');
+    $('#tFlag').innerHTML = code ? flagArt(code) : icon('globe');
     $('#tCityList').innerHTML = regionOptions(code);
     const sel = $('#tCur');
     if (sel && S.form && !S.form.cur) sel.value = COUNTRY_CUR[code] || '';

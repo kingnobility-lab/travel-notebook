@@ -1,11 +1,12 @@
 /* 旅遊筆記本 — Service Worker：讓 APP 可以離線開啟 */
-const CACHE = 'travel-notebook-v23';
+const CACHE = 'travel-notebook-v24';
 const ASSETS = [
   './',
   './index.html',
   './css/style.css',
   './js/data.js',
   './js/art.js',
+  './js/flags.js',
   './js/db.js',
   './js/drinks.js',
   './js/trips.js',

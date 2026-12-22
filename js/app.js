@@ -380,7 +380,7 @@ function placeCard(p, o = {}) {
   const thumb = p.photos.length
     ? `<img class="thumb" data-photo="${esc(p.photos[0])}" alt="">`
     : `<span class="thumb thumb-emoji cat-${esc(p.category)}">${iconOf(cat)}</span>`;
-  const meta = [cat.name, o.hideCountry ? '' : `${c.flag} ${c.name}`, o.hideRegion ? '' : [p.region, p.district].filter(Boolean).join(' ')].filter(Boolean).map(esc).join(' · ');
+  const meta = [esc(cat.name), o.hideCountry ? '' : `${flagArt(c.code)} ${esc(c.name)}`, o.hideRegion ? '' : esc([p.region, p.district].filter(Boolean).join(' '))].filter(Boolean).join(' · ');
   const ext = bestExtRating(p);
   const status = isVisited(p)
     ? `${p.rating || p.notRec ? starsHTML(p.rating, 'sm', p.notRec) : '<span class="badge visited">✓ 去過</span>'}${p.recommend ? '<span class="badge rec">' + icon('thumbup') + ' 推薦</span>' : ''}${p.notRec ? '<span class="badge bad">' + icon('thumbdown') + ' 完全不推薦</span>' : ''}`
@@ -423,7 +423,7 @@ function viewCountries() {
   }
   if (!S.ui.openDays.length) S.ui.dayBar = false;
   const st = stats();
-  const flags = st.visitedCodes.map(code => `<span title="${esc(countryInfo(code).name)}">${countryInfo(code).flag}</span>`).join('');
+  const flags = st.visitedCodes.map(code => `<span title="${esc(countryInfo(code).name)}">${flagArt(code)}</span>`).join('');
   return {
     title: '我的足跡', tab: 'countries',
     body: `
@@ -476,7 +476,7 @@ function countryRow(r) {
   const n = r.regions.length;
   const rt = n ? r.regions.slice(0, 4).join('、') + (n > 4 ? ` 等 ${n} 個城市` : '') : '尚未填城市';
   return `<a class="row country-row" href="#/country/${encodeURIComponent(r.c.code || '_')}">
-    <span class="flag-lg">${r.c.flag}</span>
+    <span class="flag-lg">${flagArt(r.c.code)}</span>
     <span class="row-main"><b>${esc(r.c.name)}</b><small>${esc(rt)}</small></span>
     ${rowPills(r.visited, r.wish)}
     ${I.chevR}</a>`;
@@ -521,7 +521,7 @@ function viewCountry(code) {
     title: esc(c.name), back: '#/countries', tab: 'countries',
     body: `
       <section class="country-hero">
-        <span class="flag-xl">${c.flag}</span>
+        <span class="flag-xl">${flagArt(c.code)}</span>
         <div><h2>${esc(c.name)}</h2><p>${[c.en, continent && continent.name].filter(Boolean).map(esc).join(' · ')}</p></div>
         <div class="country-hero-stats"><span><b>${nV}</b>去過</span><span><b>${all.length - nV}</b>想去</span><span><b>${cities.filter(([r]) => r).length}</b>城市</span></div>
       </section>
@@ -566,7 +566,7 @@ function viewCity(code, region) {
   return {
     title: esc(name), back: countryHref(code), tab: 'countries',
     body: `
-      <p class="crumb"><a href="${countryHref(code)}">${c.flag} ${esc(c.name)}</a> <span>›</span> ${esc(name)}</p>
+      <p class="crumb"><a href="${countryHref(code)}">${flagArt(c.code)} ${esc(c.name)}</a> <span>›</span> ${esc(name)}</p>
       ${filtering || S.ui.dayBar ? dayFilterHTML() : ''}
       <div class="seg">${segBtn('cf.status', 'all', f.status, '全部', all.length)}${segBtn('cf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('cf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
       ${cats.length > 1 ? `<div class="chips">
@@ -811,7 +811,7 @@ function viewPlace(id) {
           <span class="badge neutral">${iconOf(cat)} ${cat.name}</span>
         </div>
         <h2 class="place-name">${esc(p.name)}</h2>
-        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${c.flag} ${esc(c.name)}</a>${p.region ? ` <span class="sep">›</span> <a href="${cityHref(p.country, p.region)}">${esc(p.region)}</a>` : ''}${p.district ? ` <span class="sep">›</span> ${esc(p.district)}` : ''}</p>
+        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${flagArt(c.code)} ${esc(c.name)}</a>${p.region ? ` <span class="sep">›</span> <a href="${cityHref(p.country, p.region)}">${esc(p.region)}</a>` : ''}${p.district ? ` <span class="sep">›</span> ${esc(p.district)}` : ''}</p>
         ${p.tags.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       </section>
 
@@ -1022,7 +1022,7 @@ function viewPlaceForm(id, q) {
         </div>
         <div class="field-row">
           <label class="field"><span>國家／地區 <em>*</em></span>
-            <span class="input-flag"><span id="countryFlag">${code ? countryInfo(code).flag : icon('globe')}</span><input id="fCountry" data-bind="countryText" data-live="countryInput" list="allCountries" value="${esc(f.countryText)}" placeholder="輸入或選擇，例：日本"></span>
+            <span class="input-flag"><span id="countryFlag">${code ? flagArt(code) : icon('globe')}</span><input id="fCountry" data-bind="countryText" data-live="countryInput" list="allCountries" value="${esc(f.countryText)}" placeholder="輸入或選擇，例：日本"></span>
           </label>
           <label class="field"><span>區域／城市</span><input data-bind="region" data-live="regionInput" list="regionList" value="${esc(f.region)}" placeholder="例：東京、京都"></label>
         </div>
@@ -1094,7 +1094,7 @@ function listRow(l) {
   const dates = l.startDate ? `${fmtShort(l.startDate)}${l.endDate ? ' – ' + fmtShort(l.endDate) : ''}` : '';
   const meta = [c && c.name, dates, days && `${days} 天`].filter(Boolean).join(' · ');
   return `<a class="row list-row" href="#/list/${esc(l.id)}">
-    <span class="flag-lg">${c ? c.flag : icon('luggage')}</span>
+    <span class="flag-lg">${c ? flagArt(c.code) : icon('luggage')}</span>
     <span class="row-main"><b>${esc(l.name)}</b><small>${esc(meta || '未設定日期')}</small>
       <span class="progress sm"><span style="width:${pct}%"></span></span>
     </span>
@@ -1186,7 +1186,7 @@ function viewList(id) {
     body: `
       <section class="card pad list-head">
         <div class="list-meta">
-          <span class="flag-lg">${c ? c.flag : icon('luggage')}</span>
+          <span class="flag-lg">${c ? flagArt(c.code) : icon('luggage')}</span>
           <div><b>${c ? esc(c.name) : '未指定目的地'}</b>
             <small>${dates}${days ? ` · ${days} 天` : ''}${until > 0 ? ` · 還有 ${until} 天出發` : until === 0 ? ' · 今天出發！' : ''}</small></div>
         </div>
@@ -2491,7 +2491,7 @@ const LIVE = {
   places(el) { S.ui.pf.q = el.value; const r = $('#placeResults'); r.innerHTML = placeResultsHTML(); hydratePhotos(r); },
   countryInput(el) {
     const code = resolveCountry(el.value);
-    $('#countryFlag').innerHTML = code ? esc(countryInfo(code).flag) : icon('globe');
+    $('#countryFlag').innerHTML = code ? flagArt(code) : icon('globe');
     $('#regionList').innerHTML = regionOptions(code);
     $('#districtList').innerHTML = districtOptions(code, S.form && S.form.region);
   },
