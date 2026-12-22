@@ -101,7 +101,7 @@ Firebase 的網頁設定本來就會公開在網頁裡，資料安全靠 Firesto
 ├─ index.html              APP 入口
 ├─ 啟動旅遊筆記本.bat        Windows 一鍵啟動
 ├─ manifest.webmanifest    PWA 設定（加入主畫面用）
-├─ sw.js                   離線快取
+├─ sw.js                   離線快取（★ 每次更新網站都要把裡面 CACHE 的號碼加 1，不然手機看不到新版）
 ├─ css/style.css           樣式（支援深色模式）
 ├─ js/data.js              國家、區域建議、類別、評論平台、行李範本、手搖店與點法選項
 ├─ js/db.js                本機資料庫（IndexedDB）

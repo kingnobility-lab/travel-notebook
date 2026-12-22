@@ -15,25 +15,25 @@
   --card: #FFFCF6;
   --card-2: #FBF3E5;
   --text: #4A3B2F;        /* 深咖啡墨水 */
-  --muted: #7E6A57;
+  --muted: #725F4C;       /* 輔助文字：在米色底和各色大卡片上對比都要有 4.5 以上 */
   --line: #EBDDC6;
   --line-2: #D9C4A4;      /* 手繪虛線、淡框 */
   --ink: #5C4838;         /* 手繪框線 */
-  --primary: #277D70;
-  --primary-hover: #1F6A5E;
+  --primary: #237266;
+  --primary-hover: #1B5E54;
   --primary-weak: #DCEFE8;
   --on-primary: #FFFFFF;
-  --visited: #277D70;
+  --visited: #237266;
   --visited-weak: #DCEFE8;
-  --wish: #C0532A;
+  --wish: #A8431F;
   --wish-weak: #FBE4D5;
-  --rec: #7457D6;
+  --rec: #6B4DCE;
   --rec-weak: #ECE6FC;
   --star: #F2A900;
   --star-off: #E2D3BC;
   --tea: #8E5B2E;
   --tea-weak: #F4E4CF;
-  --danger: #D2412F;
+  --danger: #BD3323;
   --danger-weak: #FBE3DE;
   --hl: #FFE08A;          /* 螢光筆 */
   --radius: 22px;
@@ -264,7 +264,7 @@ h1, h2, h3 { margin: 0; line-height: 1.3; }
   border: 0; border-radius: 10px; background: transparent;
   font-weight: 650; font-size: 14px; color: var(--muted); white-space: nowrap;
 }
-.seg-btn .n { font-size: 12px; opacity: .75; }
+.seg-btn .n { font-size: 12px; }
 .seg-btn.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
 .seg.big .seg-btn { min-height: 46px; font-size: 15px; }
 .seg.big .seg-btn.on.visited { background: var(--visited); color: #fff; }
@@ -562,7 +562,7 @@ input[type=date] { min-width: 0; }
 .cl-text { flex: 1; min-width: 0; word-break: break-word; }
 .cl-item.done .cl-text { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
 .cl-qty { font-size: 13px; font-weight: 700; color: var(--primary); background: var(--primary-weak); border-radius: 8px; padding: 0 7px; }
-.cl-item.done .cl-qty { opacity: .5; }
+.cl-item.done .cl-qty { opacity: .75; }
 .cl-item.editing { cursor: default; gap: 4px; padding: 6px 8px 6px 12px; }
 .cl-item.editing:hover { background: none; }
 .cl-edit-text { flex: 1; min-width: 60px; min-height: 38px !important; padding: 6px 10px !important; }
@@ -667,7 +667,8 @@ input[type=date] { min-width: 0; }
 .badge.v-none { background: var(--card-2); color: var(--muted); border: 1px solid var(--line); }
 .v-bg-good { background: var(--visited-weak); } .v-bg-ok { background: var(--tea-weak); }
 .v-bg-bad { background: var(--danger-weak); } .v-bg-none { background: var(--card-2); }
-.avg { color: var(--star); font-weight: 750; font-size: 13.5px; }
+.avg { color: #8F5F00; font-weight: 750; font-size: 13.5px; }
+.avg i { color: var(--star); font-style: normal; }
 .pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick .chip { min-height: 40px; padding: 0 14px; font-size: 14.5px; background: var(--card-2); }
 .pick .chip.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
@@ -786,7 +787,7 @@ button.share-code { cursor: pointer; }
 .g-low a { color: inherit; font-weight: 700; }
 
 /* ---------- 旅遊手冊（藍色系） ---------- */
-body[data-mode="trip"] { --primary: #2F6FBF; --primary-hover: #255C9F; --primary-weak: #DCEAF8; }
+body[data-mode="trip"] { --primary: #2A66B2; --primary-hover: #225494; --primary-weak: #DCEAF8; }
 body[data-mode="trip"] .fab { box-shadow: 0 6px 20px rgba(35, 102, 176, .35); }
 body[data-mode="trip"] .progress span { background: linear-gradient(90deg, var(--primary), #5FB2F0); }
 .mode-card.trip.on { border-color: #2366B0; background: #E3EEFA; }
@@ -871,7 +872,7 @@ body[data-mode="trip"] .progress span { background: linear-gradient(90deg, var(-
 .day-strip .day-chip i { position: absolute; top: -6px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--wish); color: #fff; font-size: 11px; font-style: normal; font-weight: 800; line-height: 18px; text-align: center; }
 .day-strip .day-chip.today { border-color: var(--primary); }
 .day-strip .day-chip.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-.day-strip .day-chip.on small, .day-strip .day-chip.on span { color: inherit; opacity: .9; }
+.day-strip .day-chip.on small, .day-strip .day-chip.on span { color: inherit; }
 .day-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 10px 4px 6px; }
 .day-head h2 { font-size: 20px; font-weight: 800; }
 .day-head > span { color: var(--muted); font-size: 14px; }
@@ -1113,7 +1114,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow
 .mode-ic { width: 60px; height: 60px; font-size: 0; }
 .mode-ic .art { width: 100%; height: 100%; }
 .mode-now, .mode-card.trip .mode-now { border: 1.5px solid var(--ink); }
-.mode-card.trip .mode-now { background: #2F6FBF; }
+.mode-card.trip .mode-now { background: #2A66B2; }
 .drawer-link { border-radius: var(--wob-sm); }
 
 /* 底部彈出視窗 */
@@ -1179,3 +1180,37 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow
 .hero-flags .hflag { width: 34px; height: 24px; }
 .input-flag > span .hflag { width: 32px; height: 22px; vertical-align: middle; }
 .art-sticker .hflag { width: 40px; height: 28px; }
+
+/* ============================================================
+ * 觸控與閱讀：手指好按、字看得清楚
+ * ============================================================ */
+/* 篩選列。選單的字要 16px，不然 iPhone 一點就會把整個畫面放大 */
+.chip, .filters select { min-height: 40px; }
+.filters select { font-size: 16px; padding: 0 26px 0 12px; background-position: right 9px center; field-sizing: content; }   /* 寬度跟著選到的字，一排放得下 */
+.icon-btn.sm { width: 36px; height: 36px; }
+.spot-btns .btn { min-height: 36px; }
+/* 看起來小小的，但按得到的範圍有 40px 以上 */
+.btn.sm, .icon-btn.sm, .photo-del { position: relative; }
+.photo-del { position: absolute; }
+.btn.sm::after, .icon-btn.sm::after, .photo-del::after, button.tl-dot::after { content: ""; position: absolute; inset: -4px 0; }
+.photo-del::after { inset: -4px -4px -10px -10px; }
+button.tl-dot::after { inset: -11px; }
+.spot-btns .btn::after { inset: -3px 0; }
+.crumb a, .place-loc a, .card-head > a.small { padding: 10px 4px; margin: -10px -4px; }
+.group-add { padding: 10px 8px; margin: -10px -8px -10px auto; }
+.hours summary, .help summary { padding: 9px 0; }
+.rate-input a { padding: 10px 6px; margin: -10px -6px; }
+/* 按下去有反應 */
+.row:active, .cl-item:not(.editing):active, .list-row:active { background: var(--card-2); }
+.chip:active, .tab:active, .icon-btn:active, .seg-btn:active, .cat-btn:active { opacity: .6; }
+.tl-card:active, .mode-card:active { transform: translate(1px, 2px); }
+/* 編輯行李清單：手機上品名自己一行，才看得到完整的字 */
+@media (max-width: 480px) {
+  .cl-item.editing { flex-wrap: wrap; gap: 4px; padding: 8px 8px 6px 12px; }
+  .cl-edit-text { flex: 1 0 100%; }
+  .cl-qty-edit { margin-right: auto; }
+  .cl-item.editing .icon-btn.sm { width: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
+}

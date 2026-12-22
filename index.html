@@ -15,12 +15,13 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <!-- 可愛圓體「粉圓」：Google Fonts 會切成很多小塊，只下載畫面上用到的字 -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" crossorigin>
+  <!-- 可愛圓體「粉圓」：Google Fonts 會切成很多小塊，只下載畫面上用到的字。
+       先用 media="print" 在背後載入，連不上 Google 時（例如在中國）畫面也不會卡住 -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" crossorigin media="print" onload="this.media='all'">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <div id="app"><div class="boot">🧭</div></div>
+  <div id="app"><div class="boot"><img src="icons/icon.svg" width="72" height="72" alt=""></div></div>
   <noscript>這個 APP 需要開啟 JavaScript 才能使用。</noscript>
   <script src="js/data.js"></script>
   <script src="js/art.js"></script>

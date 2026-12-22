@@ -1416,7 +1416,7 @@ function render() {
     if (st.length > 60) st.splice(0, st.length - 60);
   }
   if (S.form && S.form.key !== key) discardForm();
-  if (changed) { closeSheet(true); closeLightbox(); }
+  if (changed) { closeSheet(true); closeLightbox(); S.ui.listEdit = null; }   // 離開清單就結束編輯，不然 APP 會以為還在編輯、一直不更新
   const { parts, query } = parseRoute();
   let v;
   try { v = route(parts, query); } catch (e) {
@@ -1531,7 +1531,9 @@ async function shareText(title, text) {
 /* ============================================================
  * 照片
  * ============================================================ */
-const photoCache = new Map();
+const photoCache = new Map();   // 原圖（最長邊 1600）
+const thumbCache = new Map();   // 縮圖（列表、表單用）
+const THUMB_MAX = 400;
 async function photoURL(id) {
   if (photoCache.has(id)) return photoCache.get(id);
   const blob = await DB.getPhoto(id);
@@ -1540,11 +1542,49 @@ async function photoURL(id) {
   photoCache.set(id, url);
   return url;
 }
-async function hydratePhotos(root = document) {
+/* 縮圖：第一次用到時從原圖做一張小的存起來。一次只做一張，免得同時解開很多大圖把手機記憶體用光 */
+let thumbQueue = Promise.resolve();
+async function thumbURL(id) {
+  if (thumbCache.has(id)) return thumbCache.get(id);
+  let blob = await DB.getThumb(id);
+  if (!blob) {
+    const job = thumbQueue.then(async () => {
+      const full = await DB.getPhoto(id);
+      if (!full) return null;
+      const small = await compressImage(full, THUMB_MAX, 0.8);
+      await DB.putThumb(id, small).catch(e => console.warn('縮圖沒存成', e));
+      return small;
+    });
+    thumbQueue = job.catch(() => {});
+    blob = await job;
+  }
+  if (!blob) return null;
+  if (!thumbCache.has(id)) thumbCache.set(id, URL.createObjectURL(blob));
+  return thumbCache.get(id);
+}
+function forgetPhoto(id) {
+  for (const m of [photoCache, thumbCache]) if (m.has(id)) { URL.revokeObjectURL(m.get(id)); m.delete(id); }
+}
+/* 大圖（地點、手搖的照片區）用原圖，其他都用縮圖 */
+const isFullPhoto = img => !!img.closest('.gallery');
+async function loadPhoto(img) {
+  const id = img.dataset.photo;
+  let url = null;
+  try { url = isFullPhoto(img) ? await photoURL(id) : await thumbURL(id).catch(() => photoURL(id)); } catch (e) { console.error(e); }
+  if (url) img.src = url; else img.classList.add('missing');
+}
+/* 快捲到時才載入 */
+const photoIO = 'IntersectionObserver' in window
+  ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { photoIO.unobserve(e.target); loadPhoto(e.target); } }, { rootMargin: '400px 0px' })
+  : null;
+function hydratePhotos(root = document) {
+  if (photoIO && root === document) photoIO.disconnect();
   for (const img of $$('img[data-photo]', root)) {
     if (img.src) continue;
-    const url = await photoURL(img.dataset.photo);
-    if (url) img.src = url; else img.classList.add('missing');
+    const hit = (isFullPhoto(img) ? photoCache : thumbCache).get(img.dataset.photo);
+    if (hit) img.src = hit;   // 載過的直接放上去，重畫時不會閃
+    else if (photoIO) photoIO.observe(img);
+    else loadPhoto(img);
   }
 }
 function decodeImage(file) {
@@ -2476,8 +2516,7 @@ const ACT = {
     if (!(await confirmDialog(`這支手機上所有地點、行李清單、旅遊手冊、手搖評價、照片都會被刪除，<b>無法復原</b>。建議先匯出備份。${shared}`, { title: '清除所有資料', ok: '全部刪除', danger: true }))) return;
     if (SYNC.on) await SYNC.stop();
     await DB.clearAll();
-    photoCache.forEach(u => URL.revokeObjectURL(u));
-    photoCache.clear();
+    [...photoCache.keys(), ...thumbCache.keys()].forEach(forgetPhoto);
     S.data = normalizeData(null);
     await flush();
     toast('已清除所有資料');
@@ -2486,9 +2525,15 @@ const ACT = {
 };
 
 /* ---------- 即時輸入 ---------- */
+/* 搜尋：打字停一下（0.12 秒）再重畫結果，地點多時打字才不會卡 */
+let liveTimer = null;
+function liveResults(sel, html) {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => { const r = $(sel); if (r) { r.innerHTML = html(); hydratePhotos(r); } }, 120);
+}
 const LIVE = {
-  countries(el) { S.ui.countryQ = el.value; const r = $('#countryResults'); r.innerHTML = countryResultsHTML(); hydratePhotos(r); },
-  places(el) { S.ui.pf.q = el.value; const r = $('#placeResults'); r.innerHTML = placeResultsHTML(); hydratePhotos(r); },
+  countries(el) { S.ui.countryQ = el.value; liveResults('#countryResults', countryResultsHTML); },
+  places(el) { S.ui.pf.q = el.value; liveResults('#placeResults', placeResultsHTML); },
   countryInput(el) {
     const code = resolveCountry(el.value);
     $('#countryFlag').innerHTML = code ? flagArt(code) : icon('globe');
@@ -2595,7 +2640,7 @@ const CHG = {
     }
     for (const [id, u] of Object.entries(photos)) {
       if (typeof u !== 'string' || !u.startsWith('data:image/')) continue;
-      try { await DB.putPhoto(id, await dataURLToBlob(u)); photoCache.delete(id); } catch (e) { console.error(e); }
+      try { await DB.putPhoto(id, await dataURLToBlob(u)); forgetPhoto(id); } catch (e) { console.error(e); }
     }
     await flush();
     toast('匯入完成 ✓');
@@ -2726,6 +2771,7 @@ document.addEventListener('change', e => {
     Promise.resolve(CHG[el.dataset.chg](el, e)).catch(err => { console.error(err); toast('發生錯誤：' + err.message); });
   }
 });
+document.addEventListener('touchstart', () => {}, { passive: true });   // iPhone 要有這一行，按下去的樣式（:active）才會出現
 document.addEventListener('submit', e => {
   const f = e.target;
   if (!f.dataset.submit) return;
@@ -2736,12 +2782,42 @@ document.addEventListener('submit', e => {
 /* ============================================================
  * 啟動
  * ============================================================ */
-async function init() {
+/* 這支手機存過筆記本的記號。資料庫打不開時，靠它分辨「第一次用」和「資料其實還在，只是讀不到」 */
+const HAS_BOOK = 'tn-has-book';
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 不能用就算了 */ } };
+
+/* 讀出筆記本。讀不到就丟出錯誤，絕對不能當成空的（後面會存檔，會把原本的資料蓋掉） */
+async function loadBook() {
   await DB.open();
+  let err;
+  for (const ms of [0, 300, 1000]) {
+    if (ms) await new Promise(r => setTimeout(r, ms));
+    try {
+      if (DB.isFallback && lsGet(HAS_BOOK)) throw new Error('資料庫暫時打不開');
+      return await DB.get('data');
+    } catch (e) { err = e; console.error(e); if (DB.isFallback) break; }
+  }
+  throw err;
+}
+function showLoadError(e) {
+  $('#app').innerHTML = `<main class="content no-nav"><div class="empty"><div class="empty-icon">${icon('warn')}</div>
+    <h2>暫時讀不到筆記本</h2>
+    <p>手機的資料庫現在沒有回應。APP 先停在這裡，不會動到你原本的資料。</p>
+    <p>請按「再試一次」。還是不行的話，把 APP 完全關掉再打開，或重新開機。</p>
+    <div class="btn-row center"><button class="btn primary" data-act="bootRetry">${I.refresh} 再試一次</button></div>
+    <p class="hint center">${esc((e && e.message) || '')}</p></div></main>`;
+}
+ACT.bootRetry = () => location.reload();
+
+async function init() {
+  VER.boot = swVersion();
   let raw;
-  try { raw = await DB.get('data'); } catch (e) { console.error(e); }
+  try { raw = await loadBook(); } catch (e) { showLoadError(e); return; }
   S.data = normalizeData(raw);
   if (!raw) await flush();
+  if (DB.isFallback) setTimeout(() => toast('這個瀏覽器不能長期保存資料（可能是無痕模式），關掉後紀錄可能會不見', 8000), 600);
+  else lsSet(HAS_BOOK, '1');
 
   const dl = document.createElement('datalist');
   dl.id = 'allCountries';
@@ -2755,33 +2831,47 @@ async function init() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flush().then(() => SYNC.now());
-    else checkUpdate();
+    else { reloadIfIdle(); checkUpdate(); }
   });
   window.addEventListener('hashchange', reloadIfIdle);
-  checkUpdate();
   if (sessionStorage.getItem('tn-updated')) { sessionStorage.removeItem('tn-updated'); setTimeout(() => toast('已自動更新到最新版 ✓'), 400); }
   window.addEventListener('pagehide', flush);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.installEvt = e; if (location.hash === '#/settings') rerender(); });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   SYNC.init();
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW 註冊失敗', err));
-  }
+  startSW();
 }
 /* ---------- 有新版就自動更新 ----------
- * APP 一直開在背景時，用的還是舊程式（舊版會把新欄位弄丟）。
- * 從背景切回來時看一下網站上的版本，不一樣就在沒有編輯東西的時候重新載入 */
-const VER = { boot: '', at: 0, stale: false };
-async function checkUpdate() {
-  if (!/^https?:$/.test(location.protocol) || VER.stale || Date.now() - VER.at < 60000) return;
+ * 程式直接從手機裡的快取打開（sw.js），所以沒訊號也能馬上用。
+ * 開啟時、從背景切回來時，請瀏覽器在背後檢查有沒有新版；新版整套下載好、接手之後，
+ * 在沒有編輯東西的時候重新載入（一直用舊程式的話，新欄位可能會被弄丟） */
+const VER = { boot: null, reg: null, at: 0, stale: false };
+/* 問目前負責的 sw.js 是哪一版（第一次開、或還是 v24 以前的舊版時沒有答案） */
+function swVersion() {
+  const c = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
+  if (!c) return Promise.resolve('');
+  return new Promise(res => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => res(String(e.data || ''));
+    setTimeout(() => res(''), 3000);
+    c.postMessage('version', [ch.port2]);
+  });
+}
+function startSW() {
+  if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    const boot = await VER.boot, now = await swVersion();
+    if (!boot) { VER.boot = Promise.resolve(now); return; }   // 剛安裝：畫面上的就是最新的，不用重新載入
+    if (now && now !== boot) { VER.stale = true; reloadIfIdle(); }
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then(reg => { VER.reg = reg; VER.at = Date.now(); })
+    .catch(err => console.warn('SW 註冊失敗', err));
+}
+function checkUpdate() {
+  if (!VER.reg || VER.stale || Date.now() - VER.at < 60000) return;
   VER.at = Date.now();
-  try {
-    const r = await fetch('sw.js?v=' + Date.now(), { cache: 'no-store' });
-    const m = r.ok && /CACHE\s*=\s*'([^']+)'/.exec(await r.text());
-    if (!m) return;
-    if (!VER.boot) VER.boot = m[1];
-    else if (m[1] !== VER.boot) { VER.stale = true; reloadIfIdle(); }
-  } catch (e) { /* 離線就下次再查 */ }
+  VER.reg.update().catch(() => { /* 離線就下次再查 */ });
 }
 function reloadIfIdle() {
   if (!VER.stale || document.visibilityState !== 'visible') return;

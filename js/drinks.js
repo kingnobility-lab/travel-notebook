@@ -90,7 +90,7 @@ function drinkShopRow(s) {
   return `<a class="row" href="${esc(drinkShopHref(s.name))}">
     <span class="thumb thumb-emoji cat-cafe">${icon('cafe')}</span>
     <span class="row-main"><b>${esc(s.name)}</b><small>${best.length ? icon('thumbup') + ' ' : ''}${esc(sub)}</small>
-      <span class="row-sub">${s.avg ? `<span class="avg">★ ${s.avg.toFixed(1)}</span>` : ''}${pill('good')}${pill('ok')}${pill('bad')}</span>
+      <span class="row-sub">${s.avg ? `<span class="avg"><i>★</i> ${s.avg.toFixed(1)}</span>` : ''}${pill('good')}${pill('ok')}${pill('bad')}</span>
     </span>
     <span class="list-right"><b>${s.ds.length} 杯</b></span>${I.chevR}</a>`;
 }
@@ -349,7 +349,7 @@ const DRINK_ACT = {
 };
 const DRINK_LIVE = {
   drinkShops(el) { S.ui.drinkQ = el.value; $('#drinkShopResults').innerHTML = drinkShopResultsHTML(); },
-  drinks(el) { S.ui.df.q = el.value; const r = $('#drinkResults'); r.innerHTML = drinkResultsHTML(); hydratePhotos(r); },
+  drinks(el) { S.ui.df.q = el.value; liveResults('#drinkResults', drinkResultsHTML); },
   drinkShopInput(el) { $('#drinkItemList').innerHTML = drinkItemOptions(el.value); },
 };
 const DRINK_CHG = {

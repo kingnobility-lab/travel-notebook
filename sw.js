@@ -1,5 +1,10 @@
-/* 旅遊筆記本 — Service Worker：讓 APP 可以離線開啟 */
-const CACHE = 'travel-notebook-v24';
+/* 旅遊筆記本 — Service Worker：讓 APP 沒有網路也能開
+ *
+ * ★ 每次更新網站，一定要把下面 CACHE 的號碼加 1。
+ *   APP 是直接從手機裡的快取打開的，號碼沒變，手機就會一直用舊版，看不到更新。
+ */
+const CACHE = 'travel-notebook-v25';
+const EXT = 'travel-notebook-ext';   // 字型、Firebase 程式庫：跟版本無關，更新時留著不用重抓
 const ASSETS = [
   './',
   './index.html',
@@ -18,48 +23,70 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
 ];
-const FONT_HOST = 'cdn.jsdelivr.net';
-const FONT_HOSTS = new Set([FONT_HOST, 'fonts.googleapis.com', 'fonts.gstatic.com']);   // 國旗字型、可愛圓體（網址含版本號）
+const abs = u => new URL(u, self.registration.scope).href;
+const DEV = self.location.port === '5178';   // 在自己電腦上改程式時：先抓新的，改了馬上看得到
+const FONT_HOSTS = new Set(['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com']);   // 國旗字型、可愛圓體（網址含版本號）
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/';   // 共用功能的程式庫（網址含版本號，內容不會變）
+const isExt = u => FONT_HOSTS.has(new URL(u).hostname) || u.startsWith(FIREBASE_SDK);
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
-});
+/* 新版要整套下載成功才算數，不會新舊檔案混在一起。網址加上版本號，免得拿到網站主機上還沒換掉的舊檔 */
+async function install() {
+  const c = await caches.open(CACHE);
+  await Promise.all(ASSETS.map(async u => {
+    const res = await fetch(`${abs(u)}?v=${CACHE}`, { cache: 'reload' });
+    if (!res.ok) throw new Error(`${u} ${res.status}`);
+    await c.put(abs(u), res);
+  }));
+  await self.skipWaiting();
+}
+async function activate() {
+  for (const k of await caches.keys()) {
+    if (k === CACHE || k === EXT) continue;
+    try {   // v24 以前字型和程式庫放在同一個快取：搬過來再刪
+      const old = await caches.open(k), ext = await caches.open(EXT);
+      for (const r of await old.keys()) if (isExt(r.url)) await ext.put(r, await old.match(r));
+    } catch (e) { console.warn(e); }
+    await caches.delete(k);
+  }
+  await self.clients.claim();
+}
+self.addEventListener('install', e => e.waitUntil(install()));
+self.addEventListener('activate', e => e.waitUntil(activate()));
 
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
+/* 讓 APP 知道目前是哪一版 */
+self.addEventListener('message', e => { if (e.data === 'version' && e.ports[0]) e.ports[0].postMessage(CACHE); });
+
+async function cacheFirst(name, key, req) {
+  const c = await caches.open(name);
+  const hit = await c.match(key);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok) c.put(key, res.clone()).catch(() => {});
+  return res;
+}
+async function networkFirst(key, req) {
+  try {
+    const res = await fetch(req, { cache: 'no-cache' });
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(key, copy)).catch(() => {}); }
+    return res;
+  } catch (e) {
+    const hit = await (await caches.open(CACHE)).match(key);
+    if (hit) return hit;
+    throw e;
+  }
+}
 
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // 自己的檔案：先抓網路（no-cache：每次都向伺服器確認有沒有新版），失敗再用快取（離線）
   if (url.origin === self.location.origin) {
-    e.respondWith(
-      fetch(req, { cache: 'no-cache' })
-        .then(res => {
-          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-          return res;
-        })
-        .catch(() => caches.match(req).then(r => r || caches.match('./index.html')))
-    );
+    const key = url.origin + url.pathname;
+    if (!ASSETS.some(u => abs(u) === key)) return;   // sw.js 和其他檔案：照平常走網路
+    e.respondWith(DEV ? networkFirst(key, req) : cacheFirst(CACHE, key, req));
     return;
   }
-
-  // 字型、Firebase 程式庫：快取優先
-  if (FONT_HOSTS.has(url.hostname) || req.url.startsWith(FIREBASE_SDK)) {
-    e.respondWith(
-      caches.match(req).then(hit => hit || fetch(req).then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-        return res;
-      }))
-    );
-  }
+  if (isExt(req.url)) e.respondWith(cacheFirst(EXT, req.url, req));
   // 其他（Google Maps 等）不攔截
 });

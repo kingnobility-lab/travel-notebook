@@ -171,10 +171,13 @@ function sortTrips(ts) {
     || (a.p.k === 'soon' ? a.t.startDate.localeCompare(b.t.startDate) : a.p.k === 'past' ? b.t.startDate.localeCompare(a.t.startDate) : b.t.updatedAt - a.t.updatedAt))
     .map(x => x.t);
 }
-function tripDatesText(t, withYear = true) {
+/* 今年的日期不寫年份，手機上才放得下 */
+const thisYear = d => d.slice(0, 4) === localDate().slice(0, 4);
+const fmtNear = d => (thisYear(d) ? fmtShort(d) : fmtDate(d));
+function tripDatesText(t, { year = false, week = true } = {}) {
   if (!t.startDate) return '';
-  const end = tripEnd(t);
-  return `${withYear ? fmtDate(t.startDate) : fmtShort(t.startDate)}${wk(t.startDate)}${end !== t.startDate ? ` – ${fmtShort(end)}${wk(end)}` : ''}`;
+  const end = tripEnd(t), w = d => (week ? wk(d) : '');
+  return `${year ? fmtDate(t.startDate) : fmtNear(t.startDate)}${w(t.startDate)}${end !== t.startDate ? ` – ${fmtShort(end)}${w(end)}` : ''}`;
 }
 const sortFlights = fs => [...fs].sort((a, b) => `${a.date || '9'}${a.dep}`.localeCompare(`${b.date || '9'}${b.dep}`));
 const sortStays = ss => [...ss].sort((a, b) => (a.checkIn || '9').localeCompare(b.checkIn || '9'));
@@ -254,7 +257,7 @@ function tripRow(t) {
   const c = t.country ? countryInfo(t.country) : null;
   const ph = tripPhase(t);
   const days = t.startDate ? daysBetween(t.startDate, tripEnd(t)) : 0;
-  const meta = [[t.city, c && c.name].filter(Boolean).join('・'), tripDatesText(t), days && `${days} 天`].filter(Boolean).join(' · ');
+  const meta = [[t.city, c && c.name].filter(Boolean).join('・'), tripDatesText(t, { week: false }), days && `${days} 天`].filter(Boolean).join(' · ');
   const ns = stopsOf(t.id).length;
   return `<a class="row" href="#/trip/${esc(t.id)}${ph.k === 'now' ? '/days' : ''}">
     <span class="flag-lg">${c ? flagArt(c.code) : icon('plane')}</span>
@@ -332,7 +335,7 @@ function flightCard(t, f) {
   const meta = [['航廈', f.terminal], ['座位', f.seat], ['訂位代號', f.ref]].filter(([, v]) => v);
   return `<a class="card flight" href="#/trip/${esc(t.id)}/flight/${esc(f.id)}">
     <div class="flight-top"><span class="badge dir-${f.dir}">${iconOf(DIRS[f.dir])} ${DIRS[f.dir].name}</span>
-      ${f.date ? `<span class="muted">${fmtDate(f.date)}${wk(f.date)}</span>` : ''}
+      ${f.date ? `<span class="muted">${fmtNear(f.date)}${wk(f.date)}</span>` : ''}
       <span class="flight-no">${esc([f.no, f.airline].filter(Boolean).join(' · '))}</span></div>
     <div class="flight-main">
       <div class="ap"><b>${f.dep || '--:--'}</b><span>${esc(f.from || '出發地')}</span></div>
@@ -858,7 +861,7 @@ function routeTrip(parts, q) {
 function tripText(t) {
   const c = t.country ? countryInfo(t.country) : null;
   const L = [`✈️ ${t.name}`];
-  if (t.startDate) L.push(`📅 ${tripDatesText(t)}`);
+  if (t.startDate) L.push(`📅 ${tripDatesText(t, { year: true })}`);
   const where = [t.city, c && c.name].filter(Boolean).join('・');
   if (where) L.push(`📍 ${where}`);
   const fl = sortFlights(t.flights);
