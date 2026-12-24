@@ -491,6 +491,7 @@ input[type=date] { min-width: 0; }
 .g-search-row input { flex: 1; min-width: 0; }
 .g-search-row .btn { flex: none; }
 .g-tip { margin: 10px 2px 0; }
+.g-updated { margin: 12px 0 0; }
 .g-hint { margin: 4px 0 12px; }
 .g-results { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .g-result {

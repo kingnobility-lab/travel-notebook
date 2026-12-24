@@ -35,6 +35,11 @@ function daysUntil(a) {
   if (!a) return null;
   return Math.round((new Date(a + 'T00:00:00') - new Date(localDate() + 'T00:00:00')) / 864e5);
 }
+/* 時間＋幾天前，例如「2026/12/20 14:05（3 天前）」 */
+function whenText(ts) {
+  const d = new Date(ts), n = -daysUntil(localDate(d));
+  return `${fmtDate(localDate(d))} ${pad(d.getHours())}:${pad(d.getMinutes())}（${n <= 0 ? '今天' : n === 1 ? '昨天' : `${n} 天前`}）`;
+}
 function setPath(obj, path, val) {
   const ks = path.split('.');
   let o = obj;
@@ -929,6 +934,7 @@ function viewPlace(id) {
         ${key
           ? `<button class="btn outline block" data-act="fetchGoogle" data-id="${esc(p.id)}">${I.refresh} ${g ? '更新 Google 資料' : '從 Google 帶入資料'}</button>`
           : '<p class="hint">想在這裡直接顯示 Google 評分與評論？到 <a href="#/settings">設定</a> 填入 Google API 金鑰（選用）。沒有金鑰也可以用下方按鈕直接開啟 Google 評論。</p>'}
+        ${g && g.fetchedAt ? `<p class="muted small center g-updated">上次更新：${whenText(g.fetchedAt)}</p>` : ''}
       </section>
 
       ${g ? `
