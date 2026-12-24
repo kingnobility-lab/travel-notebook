@@ -3,7 +3,7 @@
  * ★ 每次更新網站，一定要把下面 CACHE 的號碼加 1。
  *   APP 是直接從手機裡的快取打開的，號碼沒變，手機就會一直用舊版，看不到更新。
  */
-const CACHE = 'travel-notebook-v25';
+const CACHE = 'travel-notebook-v26';
 const EXT = 'travel-notebook-ext';   // 字型、Firebase 程式庫：跟版本無關，更新時留著不用重抓
 const ASSETS = [
   './',

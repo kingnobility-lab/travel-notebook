@@ -157,6 +157,7 @@ const S = {
     spotScope: 'city',  // 打卡地點：只看這座城市或整個國家
     lastPayer: {},      // 記帳：上次選的付款人
     collapsed: {},
+    subOpen: {},        // 城市頁：哪些大地點的子地點是展開的
     hideDone: false,
     listEdit: null,
     focus: null,
@@ -191,6 +192,7 @@ function normPlace(p) {
     // 舊資料沒有「區」：依地址補上；使用者自己清空的（空字串）則保留
     district: p.district != null ? String(p.district)
       : districtFromAddress(p.country, p.address || (p.google && p.google.address), p.region),
+    within: String(p.within || '').trim(),   // 子地點：在哪個大地點裡面（例如大慶夜市）
     address: String(p.address || ''),
     mapsUrl: normUrl(p.mapsUrl),
     rating: !p.recommend && p.notRec ? 0 : num(p.rating, 0, 5),   // 完全不推薦＝0 星
@@ -292,6 +294,49 @@ function sortPlaces(ps, mode) {
     default: return a.sort((x, y) => y.updatedAt - x.updatedAt);
   }
 }
+/* ---------- 子地點（例如大慶夜市裡的攤位） ----------
+ * 子地點也是一般的地點，只多記了 within＝所在大地點的「名稱」（跟城市、區一樣是文字）。
+ * 所以大地點還沒建立也能先填，之後新增同名的地點就會自動接上。 */
+const spotKeys = new Map();
+function spotKey(s) {
+  s = String(s || '');
+  let k = spotKeys.get(s);
+  if (k == null) { k = s.replace(/臺/g, '台').replace(/\s+/g, '').toLowerCase(); spotKeys.set(s, k); }
+  return k;
+}
+const sameCity = (a, b) => !a || !b || sameArea(a, b);   // 有一邊沒填城市就不計較
+/* 依名稱找大地點。沒填城市、又有好幾個城市都有同名的（例如百貨分店），就不亂猜 */
+function findBig(name, country, region, selfId) {
+  const k = spotKey(name);
+  if (!k) return null;
+  const hits = S.data.places.filter(x => x.id !== selfId && (!country || x.country === country) && spotKey(x.name) === k && sameCity(x.region, region));
+  if (!region && new Set(hits.map(x => x.region)).size > 1) return null;
+  return hits.find(x => !x.within) || hits[0] || null;
+}
+const parentOf = p => (p.within ? findBig(p.within, p.country, p.region, p.id) : null);
+const subsOf = big => S.data.places.filter(p => p.within && parentOf(p) === big);
+/* 子地點排在大地點的那一區（攤位沒填區、或地址剛好跨區也不會散掉）；大地點還沒建立時，跟著同組第一個有填區的 */
+function areaOf(p) {
+  if (!p.within) return p.district;
+  const b = parentOf(p) || S.data.places.find(x => x.within && x.district && x.country === p.country && x.region === p.region && spotKey(x.within) === spotKey(p.within));
+  return b ? b.district : p.district;
+}
+/* 把子地點收到大地點底下。大地點不在清單裡（還沒建立，或被篩選掉）時 big 是 null */
+function nestPlaces(list) {
+  const rows = [], by = new Map();
+  const rowOf = (key, name) => {
+    if (!by.has(key)) { const r = { key, name, big: null, subs: [] }; by.set(key, r); rows.push(r); }
+    return by.get(key);
+  };
+  for (const p of list) {
+    if (!p.within) { rowOf(p.id, p.name).big = p; continue; }
+    const b = parentOf(p);
+    rowOf(b ? b.id : 'w:' + spotKey(p.within), b ? b.name : p.within).subs.push(p);
+  }
+  return rows;
+}
+/* 從大地點新增子地點時，先猜類別：夜市、市場、餐廳裡面多半是吃的 */
+const subCatOf = (name, cat) => (/夜市|市場|市集|老街|美食/.test(name) || ['food', 'cafe', 'nightlife', 'lodging'].includes(cat) ? 'food' : cat);
 function listProgress(l) {
   let total = 0, done = 0;
   for (const c of l.categories) for (const i of c.items) { total++; if (i.checked) done++; }
@@ -333,7 +378,7 @@ function mapsUrlOf(p) {
   if (p.mapsUrl) return p.mapsUrl;
   if (p.google && p.google.uri) return p.google.uri;
   const c = countryInfo(p.country);
-  const where = p.address || [p.district, p.region, c.code ? c.name : ''].filter(Boolean).join(' ');
+  const where = p.address || [p.within, p.district, p.region, c.code ? c.name : ''].filter(Boolean).join(' ');
   const q = [p.name, where].filter(Boolean).join(' ');
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 }
@@ -387,8 +432,23 @@ function placeCard(p, o = {}) {
     : '<span class="badge wish">♡ 想去</span>';
   return `<a class="row place-row" href="#/place/${esc(p.id)}">${thumb}
     <span class="row-main"><b>${esc(p.name)}</b><small>${meta}</small>
-      <span class="row-sub">${status}${ext ? `<span class="ext-chip">${esc(ext.label)} ★${esc(ext.text)}</span>` : ''}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ''}
+      <span class="row-sub">${status}${ext ? `<span class="ext-chip">${esc(ext.label)} ★${esc(ext.text)}</span>` : ''}${p.within && !o.hideWithin ? `<span class="in-chip">${icon('pin')} ${esc(p.within)}</span>` : ''}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ''}
     </span>${I.chevR}</a>`;
+}
+/* 地點卡片，子地點收在大地點底下，按一下展開 */
+function nestedCards(list, optOf, open0) {
+  return nestPlaces(list).map(r => {
+    if (!r.subs.length) return placeCard(r.big, optOf(r.big));
+    const open = S.ui.subOpen[r.key] ?? open0;
+    const n = r.subs.length;
+    const names = esc(r.subs.slice(0, 3).map(p => p.name).join('、') + (n > 3 ? '⋯' : ''));
+    const attrs = `type="button" data-act="toggleSubs" data-k="${esc(r.key)}" data-open="${open ? 1 : ''}" aria-expanded="${open}"`;
+    const head = r.big
+      ? `${placeCard(r.big, optOf(r.big))}<button class="sub-toggle" ${attrs}><b>${n} 個子地點</b><span>${names}</span>${I.chevD}</button>`
+      : `<button class="row place-row sub-head" ${attrs}><span class="thumb thumb-emoji cat-other">${icon('pin')}</span>
+        <span class="row-main"><b>${esc(r.name)}</b><small>${n} 個子地點 · ${names}</small></span>${I.chevD}</button>`;
+    return `<div class="spot-group${open ? ' open' : ''}">${head}${open ? `<div class="sub-list">${r.subs.map(p => placeCard(p, { ...optOf(p), hideWithin: true })).join('')}</div>` : ''}</div>`;
+  }).join('');
 }
 /* 評分旁的文字：完全不推薦時優先顯示 */
 const rateTextHTML = (rating, notRec, empty) => notRec ? '<span class="rating-text bad">完全不推薦</span>' : `<span class="rating-text">${RATING_WORDS[rating] || empty}</span>`;
@@ -487,8 +547,9 @@ function countryRow(r) {
 function groupPlaces(ps, key) {
   const groups = new Map();
   for (const p of ps) {
-    if (!groups.has(p[key])) groups.set(p[key], []);
-    groups.get(p[key]).push(p);
+    const k = typeof key === 'function' ? key(p) : p[key];
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(p);
   }
   return [...groups.entries()].sort((a, b) => (a[0] === '') - (b[0] === '') || b[1].length - a[1].length || a[0].localeCompare(b[0], 'zh-Hant'));
 }
@@ -558,8 +619,9 @@ function viewCity(code, region) {
   const ps = all.filter(pick);
   let sorted = sortPlaces(ps, 'rating');
   if (filtering) sorted = sorted.map(p => [p, dayHits(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);   // 選的每天都有開的排前面
-  const districts = groupPlaces(sorted, 'district');
-  const cards = list => `<div class="card list">${list.map(p => placeCard(p, { hideCountry: true, hideRegion: true, sub: daySubHTML(p) })).join('')}</div>`;
+  const districts = groupPlaces(sorted, areaOf);
+  const narrowed = filtering || f.status !== 'all' || f.cat !== 'all';   // 有篩選時子地點直接展開，才看得到符合的
+  const cards = list => `<div class="card list">${nestedCards(list, p => ({ hideCountry: true, hideRegion: true, sub: daySubHTML(p) }), narrowed)}</div>`;
   const newHref = `#/place/new?country=${encodeURIComponent(code)}&region=${encodeURIComponent(region)}`;
   const name = region || '未填城市';
 
@@ -598,7 +660,7 @@ function filteredPlaces() {
   if (q) {
     ps = ps.filter(p => {
       const c = countryInfo(p.country);
-      return [p.name, p.region, p.district, p.address, p.notes, c.name, c.en, catOf(p.category).name, ...p.tags, p.lodging && p.lodging.room]
+      return [p.name, p.region, p.district, p.within, p.address, p.notes, c.name, c.en, catOf(p.category).name, ...p.tags, p.lodging && p.lodging.room]
         .some(x => x && String(x).toLowerCase().includes(q));
     });
   }
@@ -733,8 +795,14 @@ function dayFilterHTML() {
     <div class="day-chips" role="group" aria-label="選擇星期">${DAY_ORDER.map(d => `<button class="day-chip${sel.includes(d) ? ' on' : ''}${d === today ? ' today' : ''}" data-act="toggleOpenDay" data-d="${d}" aria-pressed="${sel.includes(d)}" aria-label="星期${WEEK[d]}${d === today ? '（今天）' : ''}">${WEEK[d]}</button>`).join('')}</div>
   </div>`;
 }
+/* 營業時間看誰的：攤位自己沒有資料時，看所在的大地點（夜市沒開，攤位也不會開） */
+function hoursFrom(p) {
+  if (!p.within || openDaysOf(p)) return p;
+  const b = parentOf(p);
+  return b && openDaysOf(b) ? b : p;
+}
 /* 選的星期裡有幾天有開；沒有營業時間資料回傳 null */
-function dayHits(p) { const od = openDaysOf(p); return od ? S.ui.openDays.filter(d => od.has(d)).length : null; }
+function dayHits(p) { const od = openDaysOf(hoursFrom(p)); return od ? S.ui.openDays.filter(d => od.has(d)).length : null; }
 /* 依「哪天有開」分成有開的、沒有營業時間資料的；沒選星期時全部算有開 */
 function splitByDays(ps) {
   if (!S.ui.openDays.length) return { hits: ps, unknown: [] };
@@ -748,11 +816,14 @@ function dayLabel() {
 }
 /* 地點卡片下方：只選一天時顯示那天的時間；選好幾天時標出哪幾天有開 */
 function daySubHTML(p) {
-  const days = S.ui.openDays, od = days.length ? openDaysOf(p) : null;
+  const days = S.ui.openDays;
+  if (!days.length) return '';
+  const h = hoursFrom(p), od = openDaysOf(h);
   if (!od) return '';
-  return days.length === 1
-    ? `<span class="od on">${dayName(days[0])} ${esc(dayHoursText(p.google, days[0]) || '有營業')}</span>`
-    : days.map(d => `<span class="od ${od.has(d) ? 'on' : 'off'}">${WEEK[d]}${od.has(d) ? '' : ' 休'}</span>`).join('');
+  return (days.length === 1
+    ? `<span class="od on">${dayName(days[0])} ${esc(dayHoursText(h.google, days[0]) || '有營業')}</span>`
+    : days.map(d => `<span class="od ${od.has(d) ? 'on' : 'off'}">${WEEK[d]}${od.has(d) ? '' : ' 休'}</span>`).join(''))
+    + (h !== p ? `<span class="muted small">依${esc(h.name)}</span>` : '');
 }
 /* 篩選中的說明列；withCards：這頁有地點卡片（會標「休」） */
 const dayCountHTML = (n, withCards) => `<p class="result-count">${dayLabel()}有開：共 ${n} 個地點${withCards && S.ui.openDays.length > 1 ? '（標「休」的是那天公休）' : ''}</p>`;
@@ -795,8 +866,12 @@ function viewPlace(id) {
   const g = p.google;
   const reviews = g && Array.isArray(g.reviews) ? g.reviews : [];
 
+  const big = parentOf(p);
+  const subs = sortPlaces(subsOf(p), 'rating');
+  const newSub = `#/place/new?${new URLSearchParams({ within: p.name, country: p.country || '_', region: p.region, district: p.district, category: subCatOf(p.name, p.category) })}`;
+
   const pk = prevKey();
-  const back = pk && LIST_ROUTE.test(pk) ? pk : cityHref(p.country, p.region);
+  const back = pk && (LIST_ROUTE.test(pk) || (big && pk === '#/place/' + big.id)) ? pk : cityHref(p.country, p.region);
   const tab = /^#\/(countries|country\/)/.test(back) ? 'countries' : /^#\/list/.test(back) ? 'lists' : 'places';
   return {
     title: '', back, tab, cls: 'no-top-pad',
@@ -811,7 +886,7 @@ function viewPlace(id) {
           <span class="badge neutral">${iconOf(cat)} ${cat.name}</span>
         </div>
         <h2 class="place-name">${esc(p.name)}</h2>
-        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${flagArt(c.code)} ${esc(c.name)}</a>${p.region ? ` <span class="sep">›</span> <a href="${cityHref(p.country, p.region)}">${esc(p.region)}</a>` : ''}${p.district ? ` <span class="sep">›</span> ${esc(p.district)}` : ''}</p>
+        <p class="place-loc"><a href="#/country/${encodeURIComponent(p.country || '_')}">${flagArt(c.code)} ${esc(c.name)}</a>${p.region ? ` <span class="sep">›</span> <a href="${cityHref(p.country, p.region)}">${esc(p.region)}</a>` : ''}${p.district ? ` <span class="sep">›</span> ${esc(p.district)}` : ''}${p.within ? ` <span class="sep">›</span> ${big ? `<a href="#/place/${esc(big.id)}">${esc(big.name)}</a>` : esc(p.within)}` : ''}</p>
         ${p.tags.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       </section>
 
@@ -827,6 +902,11 @@ function viewPlace(id) {
         ${p.notes ? `<p class="notes">${esc(p.notes)}</p>` : '<p class="muted">還沒有筆記</p>'}
         <button class="btn primary block" data-act="markVisited" data-id="${esc(p.id)}">${I.check} 我去過了！寫下評價</button>
       </section>`}
+
+      ${subs.length ? `<section class="group">
+        <h3 class="group-title">${icon('pin')} 子地點 <span class="n">${subs.length}</span><a class="group-add" href="${esc(newSub)}">${I.plus} 新增</a></h3>
+        <div class="card list">${subs.map(x => placeCard(x, { hideCountry: true, hideRegion: true, hideWithin: true })).join('')}</div>
+      </section>` : p.within ? '' : `<a class="btn ghost sm block sub-new" href="${esc(newSub)}">${I.plus} 新增子地點（裡面的攤位、店家）</a>`}
 
       ${infoRows.length ? `<section class="card pad"><h3 class="card-title">${lod ? icon('lodging') + ' 住宿資訊' : '資訊'}</h3>
         <dl class="info">${infoRows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>` : ''}
@@ -883,6 +963,82 @@ function viewPlace(id) {
   };
 }
 
+/* ---------- 表單裡的子地點 ---------- */
+const formBig = f => findBig(f.within, resolveCountry(f.countryText), String(f.region || '').trim(), f.id);
+/* 「在哪個大地點裡面」的建議：已經有子地點的排前面 */
+function withinOptions(f) {
+  const code = resolveCountry(f.countryText), region = String(f.region || '').trim();
+  const ps = S.data.places.filter(p => p.id !== f.id && (!code || p.country === code) && sameCity(p.region, region));
+  return [...new Set([...ps.map(p => p.within), ...ps.filter(p => !p.within).map(p => p.name)])].filter(Boolean)
+    .map(n => `<option value="${esc(n)}"></option>`).join('');
+}
+function withinTipHTML(f) {
+  const w = String(f.within || '').trim();
+  if (!w) return '夜市的攤位、商場裡的店才要填';
+  const b = formBig(f);
+  return b ? `✓ 會收在「${esc(b.name)}」底下` : `還沒有「${esc(w)}」這個地點，會先用這個名稱放在一起`;
+}
+/* 選了大地點：還沒填的國家、城市、區跟著它 */
+function fillFromBig(f, big) {
+  const set = (k, v) => {
+    if (!v || String(f[k] || '').trim()) return;
+    f[k] = v;
+    const el = $(`.form [data-bind="${k}"]`);
+    if (el) el.value = v;
+  };
+  set('countryText', countryText(big.country));
+  set('region', big.region);
+  set('district', big.district);
+  const c = $('#fCountry');
+  if (c) LIVE.countryInput(c);
+}
+const subCardHidden = f => !!String(f.within || '').trim() && !f.subs.length && !String(f.subText || '').trim();
+function updateWithin(f) {
+  const tip = $('#withinTip'), card = $('#subCard'), dl = $('#withinList');
+  if (!f || !tip) return;
+  tip.innerHTML = withinTipHTML(f);
+  dl.innerHTML = withinOptions(f);
+  card.hidden = subCardHidden(f);
+}
+const subRowsHTML = f => f.subs.map((s, i) => `<div class="sub-item"><b>${esc(s.name)}</b>
+    <select data-bind="subs.${i}.category" aria-label="${esc(s.name)}的類別">${CATEGORIES.map(c => `<option value="${c.id}" ${c.id === s.category ? 'selected' : ''}>${c.icon} ${c.name}</option>`).join('')}</select>
+    <button type="button" class="icon-btn sm" data-act="subDel" data-i="${i}" aria-label="移除${esc(s.name)}">${I.x}</button></div>`).join('');
+function subCardHTML(f) {
+  const cur = f.isNew ? null : placeById(f.id);
+  const had = cur ? subsOf(cur) : [];
+  return `<section class="card pad" id="subCard" ${subCardHidden(f) ? 'hidden' : ''}>
+        <h3 class="card-title">${icon('pin')} 子地點</h3>
+        <p class="muted small sub-tip">這裡面的攤位、店家，可以先把名稱記下來，之後再各自補評價和照片。去過或想去會先跟這個地點一樣。</p>
+        ${had.length ? `<p class="muted small sub-tip">已經有 ${had.length} 個：${esc(had.map(x => x.name).join('、'))}</p>` : ''}
+        <div id="subRows">${subRowsHTML(f)}</div>
+        <div class="sub-add"><input id="subName" data-bind="subText" value="${esc(f.subText)}" placeholder="例：臭豆腐、木瓜牛奶" enterkeyhint="done" autocomplete="off" aria-label="子地點名稱"><button type="button" class="btn ghost" data-act="subAdd">${I.plus} 加入</button></div>
+      </section>`;
+}
+/* 把輸入框裡的名稱加進清單；用頓號、逗號可以一次加好幾個 */
+function addSubNames(f) {
+  const cat = f.subs.length ? f.subs[f.subs.length - 1].category : subCatOf(f.name || '', f.category);
+  for (const name of String(f.subText || '').split(/[、,，;；\n]+/).map(x => x.trim()).filter(Boolean)) {
+    if (!f.subs.some(s => spotKey(s.name) === spotKey(name))) f.subs.push({ name, category: cat });
+  }
+  f.subText = '';
+}
+/* 存檔時把子地點各自建成一筆地點；狀態、日期跟大地點一樣。回傳新增了幾個 */
+function createSubs(big, subs) {
+  const have = new Set(subsOf(big).map(x => spotKey(x.name)));
+  let n = 0;
+  for (const s of subs) {
+    const k = spotKey(s.name);
+    if (have.has(k)) continue;
+    have.add(k);
+    const at = Date.now() + n++;
+    S.data.places.push(normPlace({
+      id: uid(), name: s.name, category: s.category, status: big.status, visitDate: big.visitDate,
+      country: big.country, region: big.region, district: big.district, within: big.name, createdAt: at, updatedAt: at,
+    }));
+  }
+  return n;
+}
+
 /* ---------- 新增／編輯地點 ---------- */
 function initForm(id, q) {
   gResetSuggest(true);
@@ -893,7 +1049,7 @@ function initForm(id, q) {
       ...clone(p), key: location.hash, isNew: false,
       countryText: countryText(p.country), tagsText: p.tags.join('、'),
       lodging: p.lodging || { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
-      origPhotos: [...p.photos], addedPhotos: [],
+      origPhotos: [...p.photos], addedPhotos: [], subs: [], subText: '',
       gQuery: [p.name, p.region].filter(Boolean).join(' '), gResults: null, gSuggest: null, gBusy: false, gNear: null, gStage: '',
     };
   } else {
@@ -901,11 +1057,11 @@ function initForm(id, q) {
     S.form = {
       key: location.hash, isNew: true, id: uid(),
       name: '', status: q.status === 'visited' ? 'visited' : 'wishlist', category: CATEGORY_MAP[q.category] ? q.category : 'attraction',
-      countryText: countryText(country), region: q.region || '', district: '', address: '', mapsUrl: '',
+      countryText: countryText(country), region: q.region || '', district: q.district || '', within: q.within || '', address: '', mapsUrl: '',
       rating: 0, recommend: false, notRec: false, visitDate: '', notes: '', price: 0, tagsText: '',
       extRatings: [], photos: [], google: null,
       lodging: { price: '', platform: '', checkIn: '', checkOut: '', room: '' },
-      origPhotos: [], addedPhotos: [],
+      origPhotos: [], addedPhotos: [], subs: [], subText: '',
       gQuery: '', gResults: null, gSuggest: null, gBusy: false, gNear: null, gStage: '',
     };
   }
@@ -1017,6 +1173,8 @@ function viewPlaceForm(id, q) {
 
       <section class="card pad">
         <label class="field"><span>名稱 <em>*</em></span><input id="fName" data-bind="name" value="${esc(f.name)}" placeholder="例：清水寺、一蘭拉麵、XX 飯店"></label>
+        <label class="field"><span>在哪個大地點裡面（選填）</span><input data-bind="within" data-chg="within" list="withinList" value="${esc(f.within)}" placeholder="例：大慶夜市"><small class="muted" id="withinTip">${withinTipHTML(f)}</small></label>
+        <datalist id="withinList">${withinOptions(f)}</datalist>
         <div class="field"><span>類別</span>
           <div class="cat-grid">${CATEGORIES.map(ct => `<button type="button" class="cat-btn ${f.category === ct.id ? 'on' : ''}" data-act="formSet" data-k="category" data-v="${ct.id}">${iconOf(ct)}${ct.name}</button>`).join('')}</div>
         </div>
@@ -1032,6 +1190,8 @@ function viewPlaceForm(id, q) {
         <label class="field"><span>地址</span><input data-bind="address" value="${esc(f.address)}" placeholder="選填"></label>
         <label class="field"><span>Google 地圖連結</span><input data-bind="mapsUrl" type="url" inputmode="url" value="${esc(f.mapsUrl)}" placeholder="選填：貼上 Google 地圖的分享連結"></label>
       </section>
+
+      ${subCardHTML(f)}
 
       ${visited ? `
       <section class="card pad">
@@ -2027,6 +2187,7 @@ const ACT = {
   expand: el => el.classList.toggle('expanded'),
 
   setFilter: el => { setPath(S.ui, el.dataset.k, el.dataset.v); rerender(); },
+  toggleSubs: el => { S.ui.subOpen[el.dataset.k] = !el.dataset.open; rerender(); },
   togglePfRec: () => { S.ui.pf.rec = !S.ui.pf.rec; rerender(); },
   toggleOpenDay: el => {
     const d = Number(el.dataset.d), a = S.ui.openDays;
@@ -2155,7 +2316,7 @@ const ACT = {
     const p = placeById(el.dataset.id);
     if (!p) return;
     const c = countryInfo(p.country);
-    const lines = [`📍 ${p.name}`, `${c.flag} ${c.name}${[p.region, p.district].filter(Boolean).map(x => ' · ' + x).join('')}`];
+    const lines = [`📍 ${p.name}`, `${c.flag} ${c.name}${[p.region, p.district, p.within].filter(Boolean).map(x => ' · ' + x).join('')}`];
     if (isVisited(p)) {
       const r = [p.rating ? `我的評分：${'★'.repeat(p.rating)}${'☆'.repeat(5 - p.rating)}` : '', p.recommend ? '👍 推薦' : p.notRec ? '👎 完全不推薦' : ''].filter(Boolean).join('  ');
       if (r) lines.push(r);
@@ -2167,17 +2328,28 @@ const ACT = {
   async delPlace(el) {
     const p = placeById(el.dataset.id);
     if (!p) return;
-    if (!(await confirmDialog(`確定要刪除「${esc(p.name)}」嗎？照片也會一起刪除，無法復原。`, { title: '刪除地點', ok: '刪除', danger: true }))) return;
+    const big = parentOf(p), nSub = subsOf(p).length;
+    if (!(await confirmDialog(`確定要刪除「${esc(p.name)}」嗎？照片也會一起刪除，無法復原。${nSub ? `<br>裡面的 ${nSub} 個子地點會保留。` : ''}`, { title: '刪除地點', ok: '刪除', danger: true }))) return;
     for (const ph of p.photos) DB.delPhoto(ph).catch(() => {});
     S.data.places = S.data.places.filter(x => x.id !== p.id);
     save();
     toast('已刪除');
     const pk = prevKey();
-    if (pk && LIST_ROUTE.test(pk)) navBack();
+    if (pk && (LIST_ROUTE.test(pk) || (big && pk === '#/place/' + big.id))) navBack();
     else navReplace(S.data.places.some(x => x.country === p.country) ? countryHref(p.country) : '#/countries');
   },
 
   /* 表單 */
+  subAdd() {
+    const f = S.form;
+    if (!f) return;
+    addSubNames(f);
+    $('#subRows').innerHTML = subRowsHTML(f);
+    const el = $('#subName');
+    el.value = '';
+    el.focus();
+  },
+  subDel(el) { S.form.subs.splice(Number(el.dataset.i), 1); $('#subRows').innerHTML = subRowsHTML(S.form); },
   formRec(el) {
     const f = S.form, cur = f.recommend ? 'rec' : f.notRec ? 'no' : '';
     const v = cur === el.dataset.v ? '' : el.dataset.v;
@@ -2539,8 +2711,9 @@ const LIVE = {
     $('#countryFlag').innerHTML = code ? flagArt(code) : icon('globe');
     $('#regionList').innerHTML = regionOptions(code);
     $('#districtList').innerHTML = districtOptions(code, S.form && S.form.region);
+    updateWithin(S.form);
   },
-  regionInput(el) { $('#districtList').innerHTML = districtOptions(resolveCountry(S.form && S.form.countryText), el.value); },
+  regionInput(el) { $('#districtList').innerHTML = districtOptions(resolveCountry(S.form && S.form.countryText), el.value); updateWithin(S.form); },
   gSuggest(el) {
     const f = S.form;
     if (!f || !S.data.settings.googleKey) return;
@@ -2563,6 +2736,11 @@ const LIVE = {
 
 /* ---------- 變更事件 ---------- */
 const CHG = {
+  within() {
+    const f = S.form, big = f && formBig(f);
+    if (big) fillFromBig(f, big);
+    updateWithin(f);
+  },
   pf(el) { S.ui.pf[el.dataset.k] = el.value; rerender(); },
   cl(el) {
     const { o, cat, item } = clCtx(el);
@@ -2691,17 +2869,32 @@ const SUBMIT = {
     S.ui.focus = `[data-cat="${cat.id}"] .cl-add input`;
     rerender();
   },
-  savePlace() {
+  async savePlace() {
     const f = S.form;
     const name = (f.name || '').trim();
     if (!name) { toast('請輸入名稱'); $('#fName').focus(); return; }
+    const big = formBig(f);
+    if (big) fillFromBig(f, big);
     const country = resolveCountry(f.countryText);
     if (!country) { toast('請選擇國家／地區'); $('#fCountry').focus(); return; }
+    addSubNames(f);   // 打了名稱但忘了按「加入」的也算
+    const dup = f.isNew && f.subs.length ? findBig(name, country, (f.region || '').trim(), f.id) : null;
+    if (dup) {   // 已經有這個大地點了：子地點加進原本的，不要變成兩個同名的
+      if (!(await confirmDialog(`清單裡已經有「${esc(dup.name)}」了，要把這 ${f.subs.length} 個子地點加進原本的「${esc(dup.name)}」嗎？<br>這一頁填的其他內容不會存。`, { title: '已經有這個地點', ok: '加進去' }))) { if (S.form === f) rerender(); return; }
+      if (S.form !== f) return;
+      const n = createSubs(dup, f.subs);
+      discardForm();
+      save();
+      toast(n ? `已在${dup.name}加入 ${n} 個子地點 ✓` : '這些子地點都已經有了');
+      navReplace('#/place/' + dup.id);
+      return;
+    }
     const visited = f.status === 'visited';
     const p = normPlace({
       id: f.id, name, status: f.status, category: f.category, country,
-      region: (f.region || '').trim(),
+      region: (big && big.region) || (f.region || '').trim(),   // 「台中」和「台中市」這種寫法不同的，跟著大地點
       district: (f.district || '').trim() || (f.isNew ? undefined : ''),   // 新地點沒填時，依地址自動判斷
+      within: spotKey(f.within) === spotKey(name) ? '' : big ? big.name : f.within,
       address: (f.address || '').trim(), mapsUrl: f.mapsUrl,
       rating: visited ? f.rating : 0, recommend: visited && f.recommend, notRec: visited && !f.recommend && !!f.notRec, visitDate: visited ? f.visitDate : '',
       notes: (f.notes || '').trim(), price: f.price,
@@ -2713,11 +2906,17 @@ const SUBMIT = {
     });
     for (const ph of f.origPhotos) if (!p.photos.includes(ph)) DB.delPhoto(ph).catch(() => {});
     const i = S.data.places.findIndex(x => x.id === p.id);
-    if (i >= 0) S.data.places[i] = p; else S.data.places.push(p);
+    const old = i >= 0 ? S.data.places[i] : null;
+    const kids = old && ['name', 'country', 'region', 'district'].some(k => old[k] !== p[k]) ? subsOf(old) : [];
+    if (old) S.data.places[i] = p; else S.data.places.push(p);
+    for (const k of kids) {   // 大地點改名、換城市：子地點跟著改，才不會散掉
+      Object.assign(k, { within: p.name, country: p.country, region: p.region, district: k.district === old.district ? p.district : k.district, updatedAt: Date.now() });
+    }
+    const n = createSubs(p, f.subs);
     S.form = null;
     save();
-    toast(f.isNew ? '已新增地點 ✓' : '已儲存 ✓');
-    if (!f.isNew && prevKey() === '#/place/' + p.id) navBack();
+    toast(`${f.isNew ? `已新增${n ? p.name : '地點'}` : '已儲存'}${n ? `${f.isNew ? '和' : '，加入'} ${n} 個子地點` : big && f.isNew ? `，收在${big.name}底下` : ''} ✓`);
+    if (prevKey() === '#/place/' + (f.isNew && big ? big.id : p.id)) navBack();   // 從大地點按「新增」的，存完回到大地點，方便接著加
     else navReplace('#/place/' + p.id);
   },
 };
@@ -2752,6 +2951,7 @@ document.addEventListener('keydown', e => {
     S.lb.i = (S.lb.i + (e.key === 'ArrowRight' ? 1 : -1) + S.lb.ids.length) % S.lb.ids.length; showLb(); return;
   }
   const el = e.target;
+  if (e.key === 'Enter' && el.id === 'subName') { if (!e.isComposing && e.keyCode !== 229) { e.preventDefault(); ACT.subAdd(); } return; }   // 選注音字的 Enter 不算；也不要送出整張表單
   if ((e.key === 'Enter' || e.key === ' ') && el.matches && el.matches('li[data-act="clToggle"]')) { e.preventDefault(); ACT.clToggle(el); }
 });
 document.addEventListener('input', e => {
