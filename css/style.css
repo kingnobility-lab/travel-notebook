@@ -1211,6 +1211,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow
 .sub-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .sub-item + .sub-item { border-top: 1.5px dashed var(--line-2); }
 .sub-item b { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.sub-item b small { display: block; color: var(--muted); font-weight: 500; font-size: 13px; }
 .sub-item select { flex: none; width: 136px; }
 #subRows:not(:empty) { margin-bottom: 10px; }
 .sub-add { display: flex; gap: 8px; }

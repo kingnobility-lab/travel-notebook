@@ -985,8 +985,9 @@ function withinOptions(f) {
 function withinTipHTML(f) {
   const w = String(f.within || '').trim();
   if (!w) return '夜市的攤位、商場裡的店才要填';
+  if (spotKey(w) === spotKey(f.name)) return '這格跟名稱一樣了。這裡要填的是外面的大地點';
   const b = formBig(f);
-  return b ? `✓ 會收在「${esc(b.name)}」底下` : `還沒有「${esc(w)}」這個地點，會先用這個名稱放在一起`;
+  return b ? `✓ 會收在「${esc(b.name)}」底下` : `還沒有「${esc(w)}」這個大地點，會先用這個名稱放在一起。如果「${esc(w)}」是裡面的攤位，請清空這格，填在下面的「子地點」`;
 }
 /* 選了大地點：還沒填的國家、城市、區跟著它 */
 function fillFromBig(f, big) {
@@ -1010,7 +1011,7 @@ function updateWithin(f) {
   dl.innerHTML = withinOptions(f);
   card.hidden = subCardHidden(f);
 }
-const subRowsHTML = f => f.subs.map((s, i) => `<div class="sub-item"><b>${esc(s.name)}</b>
+const subRowsHTML = f => f.subs.map((s, i) => `<div class="sub-item"><b>${esc(s.name)}${s.google ? `<small>${s.google.rating ? `Google ★ ${esc(s.google.rating)}` : '已帶入 Google 資料'}</small>` : ''}</b>
     <select data-bind="subs.${i}.category" aria-label="${esc(s.name)}的類別">${CATEGORIES.map(c => `<option value="${c.id}" ${c.id === s.category ? 'selected' : ''}>${c.icon} ${c.name}</option>`).join('')}</select>
     <button type="button" class="icon-btn sm" data-act="subDel" data-i="${i}" aria-label="移除${esc(s.name)}">${I.x}</button></div>`).join('');
 function subCardHTML(f) {
@@ -1018,7 +1019,7 @@ function subCardHTML(f) {
   const had = cur ? subsOf(cur) : [];
   return `<section class="card pad" id="subCard" ${subCardHidden(f) ? 'hidden' : ''}>
         <h3 class="card-title">${icon('pin')} 子地點</h3>
-        <p class="muted small sub-tip">這裡面的攤位、店家，可以先把名稱記下來，之後再各自補評價和照片。去過或想去會先跟這個地點一樣。</p>
+        <p class="muted small sub-tip">這裡面的攤位、店家，可以先把名稱記下來，之後再各自補評價和照片。去過或想去會先跟這個地點一樣。${S.data.settings.googleKey ? '想連 Google 評分一起帶入，就用最上面的 Google 搜尋找那個攤位。' : ''}</p>
         ${had.length ? `<p class="muted small sub-tip">已經有 ${had.length} 個：${esc(had.map(x => x.name).join('、'))}</p>` : ''}
         <div id="subRows">${subRowsHTML(f)}</div>
         <div class="sub-add"><input id="subName" data-bind="subText" value="${esc(f.subText)}" placeholder="例：臭豆腐、木瓜牛奶" enterkeyhint="done" autocomplete="off" aria-label="子地點名稱"><button type="button" class="btn ghost" data-act="subAdd">${I.plus} 加入</button></div>
@@ -1044,12 +1045,48 @@ function createSubs(big, subs) {
     S.data.places.push(normPlace({
       id: uid(), name: s.name, category: s.category, status: big.status, visitDate: big.visitDate,
       country: big.country, region: big.region, district: big.district, within: big.name, createdAt: at, updatedAt: at,
+      google: s.google, address: s.address, mapsUrl: s.mapsUrl, price: s.price,   // 用 Google 找來的攤位才有
     }));
   }
   return n;
 }
+/* 這一頁已經填了一個地點，又用 Google 點了別的：多半是要加裡面的攤位。先問清楚，不要直接把原本的名稱換掉。
+ * 回傳 form（帶入這一頁）、sub（收成子地點）、null（什麼都不做） */
+async function gPickTarget(f, id, name) {
+  const cur = String(f.name || '').trim(), k = spotKey(name), ck = spotKey(cur);
+  const within = String(f.within || '').trim(), big = formBig(f);
+  if (within && (k === spotKey(within) || (big && big.google && big.google.placeId === id))) {
+    toast(`這是「${big ? big.name : within}」本身。請搜尋裡面的攤位，或直接在「名稱」輸入`, 5000);
+    return null;
+  }
+  const old = f.google && f.google.placeId;
+  const alike = k.includes(ck) || ck.includes(k);
+  if (!cur || !name || k === ck || (old === id && (alike || within))) return 'form';
+  const saved = f.isNew ? null : placeById(f.id);
+  const nSub = saved ? subsOf(saved).length : 0;
+  const hasSubs = !!(nSub || f.subs.length || String(f.subText || '').trim());
+  if (!old && !hasSubs && (f.isNew || alike)) return 'form';   // 自己打的名稱，用 Google 補資料
+  const v = await choiceDialog(`「${esc(name)}」要怎麼放？`, within ? '一頁只能填一個攤位。要再加一個，請先儲存這個，再按「新增」。' : `這一頁現在是「${esc(cur)}」。`, [
+    ...(within ? [] : [{ v: 'sub', cls: 'primary', label: `收進「${esc(cur)}」當子地點<small>${old === id ? `Google 資料會移到子地點，「${esc(cur)}」的名稱不會變` : `「${esc(cur)}」的名稱和資料不會變`}</small>` }]),
+    { v: 'form', label: `把這一頁換成「${esc(name)}」<small>「${esc(cur)}」的名稱、地址會被換掉${nSub ? `，裡面的 ${nSub} 個子地點也會跟著改` : ''}</small>` },
+  ]);
+  return v || null;
+}
+/* 把 Google 找到的攤位加進這一頁的子地點 */
+function addGoogleSub(f, g, meta) {
+  const k = spotKey(g.name), saved = f.isNew ? null : placeById(f.id);
+  if (saved && subsOf(saved).some(x => spotKey(x.name) === k)) { toast(`「${g.name}」已經在裡面了`); return; }
+  let s = f.subs.find(x => spotKey(x.name) === k);
+  if (!s) f.subs.push(s = { name: g.name });
+  Object.assign(s, { category: guessCategory(meta.types) || subCatOf(f.name || '', f.category), google: g, address: g.address, mapsUrl: g.uri, price: meta.price });
+  if (f.google && f.google.placeId === g.placeId) f.google = null;   // 大地點之前誤連到這個攤位：評分、評論是攤位的，不留在大地點
+  toast(`已把「${g.name}」放進子地點，按「儲存」才會存起來`, 4000);
+}
 
 /* ---------- 新增／編輯地點 ---------- */
+const FORM_KEYS = ['name', 'status', 'category', 'countryText', 'region', 'district', 'within', 'address', 'mapsUrl', 'rating', 'recommend', 'notRec',
+  'visitDate', 'notes', 'price', 'tagsText', 'extRatings', 'photos', 'google', 'lodging', 'subs', 'subText'];
+const formSnap = f => JSON.stringify(FORM_KEYS.map(k => f[k]));
 function initForm(id, q) {
   gResetSuggest(true);
   if (id) {
@@ -1075,6 +1112,7 @@ function initForm(id, q) {
       gQuery: '', gResults: null, gSuggest: null, gBusy: false, gNear: null, gStage: '',
     };
   }
+  S.form.snap = formSnap(S.form);   // 離開時用來看有沒有改過
   return true;
 }
 function googleBoxHTML(f) {
@@ -1139,11 +1177,23 @@ function updateGList() {
   const el = $('#gList');
   if (el && S.form) el.innerHTML = gListHTML(S.form);
 }
-function discardForm() {
-  const f = S.form;
-  S.form = null;
+function discardForm(f = S.form) {
+  if (S.form === f) S.form = null;
   if (!f) return;
   for (const ph of f.addedPhotos || []) DB.delPhoto(ph).catch(() => {});
+}
+/* 沒按儲存就離開地點表單：有填過東西的先問一下（子地點按了「加入」，還是要按「儲存」才會存） */
+async function leaveForm(f) {
+  if (!f.snap || f.dropped || formSnap(f) === f.snap) { discardForm(f); return; }
+  S.leaving = f;   // 還沒回答又按上一頁的話，render 會再問一次
+  const n = f.subs.length + (String(f.subText || '').trim() ? 1 : 0), name = String(f.name || '').trim();
+  const v = await dialog(`<h3 class="sheet-title">還沒儲存</h3><p class="sheet-msg">剛才填的${name ? `「${esc(name)}」` : '內容'}${n ? `和 ${n} 個子地點` : ''}還沒存起來，離開就會不見。</p>
+    <div class="sheet-actions"><button class="btn ghost" data-act="resolve" data-v="drop">不要了</button>
+    <button class="btn primary" data-act="resolve" data-v="back">回去繼續填</button></div>`);
+  S.leaving = null;
+  if (v === 'drop') { discardForm(f); return; }
+  S.form = f;
+  go(f.key);
 }
 function extRowHTML(r, i) {
   const pl = PLATFORM_MAP[r.platform] || PLATFORM_MAP.other;
@@ -1170,6 +1220,8 @@ function viewPlaceForm(id, q) {
   const f = S.form;
   const visited = f.status === 'visited';
   const code = resolveCountry(f.countryText);
+  const cur = f.isNew ? null : placeById(f.id);
+  const noWithin = !String(f.within || '').trim() && !!cur && subsOf(cur).length > 0;   // 已經有子地點＝它就是大地點，不用再問在哪裡面，免得把攤位名稱填錯格
   const back = f.isNew ? (prevKey() || (q.country != null ? `#/country/${encodeURIComponent(q.country || '_')}` : '#/places')) : `#/place/${f.id}`;
   return {
     title: f.isNew ? '新增地點' : '編輯地點', back, hideNav: true, tab: 'places',
@@ -1183,8 +1235,8 @@ function viewPlaceForm(id, q) {
 
       <section class="card pad">
         <label class="field"><span>名稱 <em>*</em></span><input id="fName" data-bind="name" value="${esc(f.name)}" placeholder="例：清水寺、一蘭拉麵、XX 飯店"></label>
-        <label class="field"><span>在哪個大地點裡面（選填）</span><input data-bind="within" data-chg="within" list="withinList" value="${esc(f.within)}" placeholder="例：大慶夜市"><small class="muted" id="withinTip">${withinTipHTML(f)}</small></label>
-        <datalist id="withinList">${withinOptions(f)}</datalist>
+        ${noWithin ? '' : `<label class="field"><span>在哪個大地點裡面（選填）</span><input data-bind="within" data-chg="within" list="withinList" value="${esc(f.within)}" placeholder="例：大慶夜市"><small class="muted" id="withinTip">${withinTipHTML(f)}</small></label>
+        <datalist id="withinList">${withinOptions(f)}</datalist>`}
         <div class="field"><span>類別</span>
           <div class="cat-grid">${CATEGORIES.map(ct => `<button type="button" class="cat-btn ${f.category === ct.id ? 'on' : ''}" data-act="formSet" data-k="category" data-v="${ct.id}">${iconOf(ct)}${ct.name}</button>`).join('')}</div>
         </div>
@@ -1248,7 +1300,7 @@ function viewPlaceForm(id, q) {
       ${photoFieldHTML(f)}
 
       <div class="form-actions">
-        <a class="btn ghost" href="${back}" data-act="back" data-href="${back}">取消</a>
+        <a class="btn ghost" href="${back}" data-act="back" data-href="${back}" data-drop="1">取消</a>
         <button type="submit" class="btn primary">${I.check} 儲存</button>
       </div>
     </form>`,
@@ -1585,7 +1637,12 @@ function render() {
     NAV.pending = null;
     if (st.length > 60) st.splice(0, st.length - 60);
   }
-  if (S.form && S.form.key !== key) discardForm();
+  let left = S.form && S.form.key !== key ? S.form : null;   // 離開中的表單，畫面換好後再問要不要留
+  if (left) S.form = null;
+  else if (changed && S.leaving) {
+    if (S.leaving.key === key) S.form = S.leaving; else left = S.leaving;
+    S.leaving = null;
+  }
   if (changed) { closeSheet(true); closeLightbox(); S.ui.listEdit = null; }   // 離開清單就結束編輯，不然 APP 會以為還在編輯、一直不更新
   const { parts, query } = parseRoute();
   let v;
@@ -1598,6 +1655,7 @@ function render() {
   window.scrollTo(0, changed ? (isPop ? S.scroll[key] || 0 : 0) : y);
   hydratePhotos();
   if (S.ui.focus) { const el = $(S.ui.focus); S.ui.focus = null; if (el) el.focus({ preventScroll: true }); }
+  if (left) leaveForm(left);
 }
 const rerender = () => render();
 const go = h => { location.hash = h; };
@@ -2187,7 +2245,7 @@ function parseItemText(t) {
 }
 
 const ACT = {
-  back(el) { const h = el.dataset.href; if (prevKey() === h) navBack(); else go(h); },
+  back(el) { const h = el.dataset.href; if (el.dataset.drop && S.form) S.form.dropped = true; if (prevKey() === h) navBack(); else go(h); },
   closeSheet: () => closeSheet(false),
   openMenu: () => openSheet(menuHTML(), null, 'side'),
   menuGo(el) { closeSheet(true); go(el.getAttribute('href')); },
@@ -2392,22 +2450,35 @@ const ACT = {
     const pred = el.dataset.src === 'ac' ? gAC.preds.get(id) : null;
     clearTimeout(gAC.timer);
     gAC.seq++;                      // 丟掉還在路上的建議
+    const hit = ((el.dataset.src === 'ac' ? f.gSuggest : f.gResults) || []).find(r => r.id === id);
+    const to = await gPickTarget(f, id, hit ? hit.main || hit.name : '');   // 先問再查，取消就不會用到 Google 次數
+    if (!to || S.form !== f || f.gBusy) return;
     f.gBusy = true;
+    let toSubs = false;
     rerender();
     try {
       const { google: g, meta } = await gFetchPlace(id, pred);
       gResetSuggest(!!pred);        // 從建議選的：這次 session 結束，下次打字重新開始
       if (S.form !== f) return;
-      applyGoogleToForm(f, g, meta);
       f.gResults = null;
       f.gSuggest = null;
       f.gNear = null;
-      toast('已帶入 Google 資料，確認後按「儲存」', 3500);
+      if (to === 'sub') { addGoogleSub(f, g, meta); f.gQuery = ''; toSubs = true; return; }
+      const big = formBig(f);
+      applyGoogleToForm(f, g, meta);
+      if (big && formBig(f) !== big) {   // 總店在別的城市之類的：還是跟著大地點，不然會跑到別的城市去
+        f.countryText = countryText(big.country); f.region = big.region; f.district = big.district;
+        toast(`已帶入 Google 資料。Google 上的地址在別的城市，一樣會收在「${big.name}」底下`, 5000);
+      } else toast('已帶入 Google 資料，確認後按「儲存」', 3500);
     } catch (err) {
       console.error(err);
       toast(googleErrMsg(err), 6000);
     } finally {
-      if (S.form === f) { f.gBusy = false; rerender(); }
+      if (S.form === f) {
+        f.gBusy = false;
+        rerender();
+        if (toSubs) $('#subCard').scrollIntoView({ block: 'center' });
+      }
     }
   },
   gUnlink() { S.form.google = null; rerender(); },
@@ -2884,6 +2955,11 @@ const SUBMIT = {
     const f = S.form;
     const name = (f.name || '').trim();
     if (!name) { toast('請輸入名稱'); $('#fName').focus(); return; }
+    if (spotKey(f.within) === spotKey(name)) {   // spotKey(name) 一定有字，沒填大地點時不會成立
+      toast('「名稱」和「在哪個大地點裡面」一樣了。名稱請填攤位或店家；如果這就是大地點，把下面那格清空', 6000);
+      $('#fName').focus();
+      return;
+    }
     const big = formBig(f);
     if (big) fillFromBig(f, big);
     const country = resolveCountry(f.countryText);
@@ -2905,7 +2981,7 @@ const SUBMIT = {
       id: f.id, name, status: f.status, category: f.category, country,
       region: (big && big.region) || (f.region || '').trim(),   // 「台中」和「台中市」這種寫法不同的，跟著大地點
       district: (f.district || '').trim() || (f.isNew ? undefined : ''),   // 新地點沒填時，依地址自動判斷
-      within: spotKey(f.within) === spotKey(name) ? '' : big ? big.name : f.within,
+      within: big ? big.name : f.within,
       address: (f.address || '').trim(), mapsUrl: f.mapsUrl,
       rating: visited ? f.rating : 0, recommend: visited && f.recommend, notRec: visited && !f.recommend && !!f.notRec, visitDate: visited ? f.visitDate : '',
       notes: (f.notes || '').trim(), price: f.price,
