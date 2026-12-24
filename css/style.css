@@ -1203,6 +1203,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow
 .sub-list .thumb { width: 46px; height: 46px; }
 .sub-list .thumb-emoji .hic { width: 30px; height: 30px; }
 .sub-new { margin: 0 0 14px; }
+.info-toggle { margin: 14px 0 18px; }
+.info-toggle .ic { width: 18px; height: 18px; transition: transform .2s; }
+.info-toggle.open .ic { transform: rotate(180deg); }
 .sub-tip { margin: 0 0 10px; }
 .sub-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .sub-item + .sub-item { border-top: 1.5px dashed var(--line-2); }

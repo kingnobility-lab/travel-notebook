@@ -158,6 +158,7 @@ const S = {
     lastPayer: {},      // 記帳：上次選的付款人
     collapsed: {},
     subOpen: {},        // 城市頁：哪些大地點的子地點是展開的
+    infoOpen: {},       // 地點頁：有子地點時，下面的資訊、評分、評論先收起來；這裡記哪些有打開
     hideDone: false,
     listEdit: null,
     focus: null,
@@ -868,6 +869,7 @@ function viewPlace(id) {
 
   const big = parentOf(p);
   const subs = sortPlaces(subsOf(p), 'rating');
+  const infoOpen = !subs.length || !!S.ui.infoOpen[p.id];
   const newSub = `#/place/new?${new URLSearchParams({ within: p.name, country: p.country || '_', region: p.region, district: p.district, category: subCatOf(p.name, p.category) })}`;
 
   const pk = prevKey();
@@ -908,6 +910,8 @@ function viewPlace(id) {
         <div class="card list">${subs.map(x => placeCard(x, { hideCountry: true, hideRegion: true, hideWithin: true })).join('')}</div>
       </section>` : p.within ? '' : `<a class="btn ghost sm block sub-new" href="${esc(newSub)}">${I.plus} 新增子地點（裡面的攤位、店家）</a>`}
 
+      ${subs.length ? `<button type="button" class="btn ghost block info-toggle${infoOpen ? ' open' : ''}" data-act="toggleInfo" data-id="${esc(p.id)}" aria-expanded="${infoOpen}">${infoOpen ? '收起' : '看'}地址、營業時間、評論 ${I.chevD}</button>` : ''}
+      ${infoOpen ? `
       ${infoRows.length ? `<section class="card pad"><h3 class="card-title">${lod ? icon('lodging') + ' 住宿資訊' : '資訊'}</h3>
         <dl class="info">${infoRows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>` : ''}
 
@@ -952,7 +956,7 @@ function viewPlace(id) {
           <a class="link-btn" href="${esc(l.url)}" target="_blank" rel="noopener">
             <span class="link-ic" style="background:${l.color}">${esc(l.short)}</span><span class="link-name">${esc(l.name)}</span>${I.ext}
           </a>`).join('')}</div>
-      </section>
+      </section>` : ''}
 
       <div class="btn-row center detail-actions">
         <a class="btn ghost" href="#/place/${esc(p.id)}/edit">${I.edit} 編輯</a>
@@ -2187,6 +2191,7 @@ const ACT = {
   expand: el => el.classList.toggle('expanded'),
 
   setFilter: el => { setPath(S.ui, el.dataset.k, el.dataset.v); rerender(); },
+  toggleInfo: el => { const o = S.ui.infoOpen, id = el.dataset.id; o[id] = !o[id]; rerender(); },
   toggleSubs: el => { S.ui.subOpen[el.dataset.k] = !el.dataset.open; rerender(); },
   togglePfRec: () => { S.ui.pf.rec = !S.ui.pf.rec; rerender(); },
   toggleOpenDay: el => {
