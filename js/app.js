@@ -465,7 +465,7 @@ const recPickHTML = (cur, act) => `<div class="rec-pick" role="group" aria-label
   <button type="button" class="rec-btn yes${cur === 'rec' ? ' on' : ''}" data-act="${act}" data-v="rec" aria-pressed="${cur === 'rec'}">${icon('thumbup')} 推薦給朋友</button>
   <button type="button" class="rec-btn no${cur === 'no' ? ' on' : ''}" data-act="${act}" data-v="no" aria-pressed="${cur === 'no'}">${icon('thumbdown')} 完全不推薦</button></div>`;
 const mvStarsInner = () => starBtnsHTML(S.mv.rating, S.mv.rec === 'no', i => `data-act="mvStar" data-v="${i}"`) + rateTextHTML(S.mv.rating, S.mv.rec === 'no', '點星星評分');
-const fabHTML = (href, label = '新增地點') => `<a class="fab" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
+const fabHTML = (href, label = '新增地點', cls = '') => `<a class="fab ${cls}" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
 const segBtn = (key, val, cur, label, n) => `<button class="seg-btn ${cur === val ? 'on' : ''}" data-act="setFilter" data-k="${key}" data-v="${val}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
 const notFound = () => ({ title: '找不到', back: '#/countries', body: '<div class="empty">' + art('compass', 'empty-art') + '<h2>找不到這個頁面</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/countries">回首頁</a></div>' });
 
@@ -880,8 +880,10 @@ function viewPlace(id) {
   const pk = prevKey();
   const back = pk && (LIST_ROUTE.test(pk) || (big && pk === '#/place/' + big.id)) ? pk : cityHref(p.country, p.region);
   const tab = /^#\/(countries|country\/)/.test(back) ? 'countries' : /^#\/list/.test(back) ? 'lists' : 'places';
+  const newHref = `#/place/new?country=${encodeURIComponent(p.country || '_')}&region=${encodeURIComponent(p.region)}`;   // 剛存好一個，接著加同一個城市的下一個
   return {
     title: '', back, tab, cls: 'no-top-pad',
+    fab: fabHTML(newHref, '新增地點', 'left'),
     actions: `<a class="icon-btn" href="#/place/${esc(p.id)}/edit" aria-label="編輯">${I.edit}</a>`,
     body: `
       ${gallery}
