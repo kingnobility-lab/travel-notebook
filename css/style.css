@@ -286,6 +286,10 @@ h1, h2, h3 { margin: 0; line-height: 1.3; }
   appearance: none; -webkit-appearance: none; font-size: 13.5px; font-weight: 600;
 }
 .result-count { color: var(--muted); font-size: 13px; margin: 4px 4px 8px; }
+.q-count { display: flex; align-items: center; gap: 8px; }
+.q-count span { min-width: 0; overflow-wrap: anywhere; }
+.q-count .day-clear { flex: none; padding: 12px 10px; margin: -10px -6px -10px auto; }
+.chip .n { font-size: 12px; opacity: .7; }
 
 /* ---------- 首頁 hero ---------- */
 .hero {

@@ -153,7 +153,7 @@ const S = {
     openDays: [],   // 足跡頁「哪天有開」選的星期（0＝星期日）
     dayBar: false,  // 國家、城市頁要不要顯示星期列（按「清除」或回首頁沒選星期時收起）
     pf: { q: '', status: 'all', cat: 'all', country: 'all', sort: 'recent', rec: false },
-    cf: { status: 'all', cat: 'all' },
+    cf: { status: 'all', cat: 'all', q: '' },
     cfCode: null,
     mode: 'travel',
     drinkQ: '',
@@ -465,6 +465,36 @@ const recPickHTML = (cur, act) => `<div class="rec-pick" role="group" aria-label
   <button type="button" class="rec-btn yes${cur === 'rec' ? ' on' : ''}" data-act="${act}" data-v="rec" aria-pressed="${cur === 'rec'}">${icon('thumbup')} 推薦給朋友</button>
   <button type="button" class="rec-btn no${cur === 'no' ? ' on' : ''}" data-act="${act}" data-v="no" aria-pressed="${cur === 'no'}">${icon('thumbdown')} 完全不推薦</button></div>`;
 const mvStarsInner = () => starBtnsHTML(S.mv.rating, S.mv.rec === 'no', i => `data-act="mvStar" data-v="${i}"`) + rateTextHTML(S.mv.rating, S.mv.rec === 'no', '點星星評分');
+/* ---------- 關鍵字（存在 p.tags） ---------- */
+const parseTags = s => [...new Set(String(s || '').split(/[,，、;；#＃\s]+/).filter(Boolean))];
+const plain = s => String(s || '').replace(/臺/g, '台').toLowerCase();
+/* 地點裡有沒有這些字；打好幾個就要每個都有 */
+const searchWords = q => parseTags(plain(q));
+function hasWords(p, words) {
+  if (!words.length) return true;
+  const c = countryInfo(p.country);
+  const text = plain([p.name, p.region, p.district, p.within, p.address, p.notes, c.name, c.en, catOf(p.category).name, ...p.tags, p.lodging && p.lodging.room].filter(Boolean).join('\n'));
+  return words.every(w => text.includes(w));
+}
+/* 用過的關鍵字，用得多的在前：[[字, 幾個地點], …] */
+function tagCounts(ps) {
+  const n = new Map();
+  for (const p of ps) for (const t of new Set(p.tags)) n.set(t, (n.get(t) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant'));
+}
+/* 可以點的建議：同類別用過的 → 常用的 → 其他類別用過的 */
+function tagIdeas(cat) {
+  const used = ps => tagCounts(ps).map(x => x[0]);
+  return [...new Set([...used(S.data.places.filter(p => p.category === cat)).slice(0, 6), ...(TAG_IDEAS[cat] || TAG_IDEAS.other), ...used(S.data.places)])].slice(0, 8);
+}
+/* 關鍵字欄位（評價視窗、地點表單共用）：點建議或自己打 */
+function tagFieldHTML(text, cat, attrs) {
+  const on = parseTags(text);
+  return `<div class="field tag-field"><span>關鍵字（點一下加入，也可以自己打）</span>
+    <div class="pick">${tagIdeas(cat).map(t => `<button type="button" class="chip${on.includes(t) ? ' on' : ''}" data-act="tagPick" data-v="${esc(t)}" aria-pressed="${on.includes(t)}">${esc(t)}</button>`).join('')}</div>
+    <input ${attrs} data-live="tags" value="${esc(text)}" placeholder="用逗號或頓號分隔，例：宵夜、平價" autocomplete="off" aria-label="關鍵字">
+    <small class="muted">之後在城市頁輸入關鍵字，就能把它篩出來</small></div>`;
+}
 const fabHTML = (href, label = '新增地點') => `<a class="fab" href="${href}" aria-label="${label}">${I.plus}<span>${label}</span></a>`;
 const segBtn = (key, val, cur, label, n) => `<button class="seg-btn ${cur === val ? 'on' : ''}" data-act="setFilter" data-k="${key}" data-v="${val}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
 const notFound = () => ({ title: '找不到', back: '#/countries', body: '<div class="empty">' + art('compass', 'empty-art') + '<h2>找不到這個頁面</h2><p>可能已經被刪除了。</p><a class="btn primary" href="#/countries">回首頁</a></div>' });
@@ -614,62 +644,69 @@ function viewCity(code, region) {
   if (code === '_') code = '';
   if (region === '_') region = '';
   const key = cityHref(code, region);
-  if (S.ui.cfCode !== key) { S.ui.cf = { status: 'all', cat: 'all' }; S.ui.cfCode = key; }
+  if (S.ui.cfCode !== key) { S.ui.cf = { status: 'all', cat: 'all', q: '' }; S.ui.cfCode = key; }
   const c = countryInfo(code);
-  const filtering = S.ui.openDays.length > 0;
-  const { hits: all, unknown } = splitByDays(S.data.places.filter(p => p.country === code && p.region === region));
-  const f = S.ui.cf;
-  const nV = all.filter(isVisited).length;
-  const cats = CATEGORIES.filter(ct => all.some(p => p.category === ct.id));
-  const pick = p => (f.status === 'all' || p.status === f.status) && (f.cat === 'all' || p.category === f.cat);
-  const ps = all.filter(pick);
-  let sorted = sortPlaces(ps, 'rating');
-  if (filtering) sorted = sorted.map(p => [p, dayHits(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);   // 選的每天都有開的排前面
-  const districts = groupPlaces(sorted, areaOf);
-  const narrowed = filtering || f.status !== 'all' || f.cat !== 'all';   // 有篩選時子地點直接展開，才看得到符合的
-  const cards = list => `<div class="card list">${nestedCards(list, p => ({ hideCountry: true, hideRegion: true, sub: daySubHTML(p) }), narrowed)}</div>`;
   const newHref = `#/place/new?country=${encodeURIComponent(code)}&region=${encodeURIComponent(region)}`;
   const name = region || '未填城市';
+  const any = S.data.places.some(p => p.country === code && p.region === region);
 
   return {
     title: esc(name), back: countryHref(code), tab: 'countries',
     body: `
       <p class="crumb"><a href="${countryHref(code)}">${flagArt(c.code)} ${esc(c.name)}</a> <span>›</span> ${esc(name)}</p>
-      ${filtering || S.ui.dayBar ? dayFilterHTML() : ''}
+      ${S.ui.openDays.length || S.ui.dayBar ? dayFilterHTML() : ''}
+      ${any ? `<div class="searchbar">${I.search}<input id="citySearch" data-live="city" type="search" enterkeyhint="search" placeholder="輸入關鍵字，例：宵夜、平價" value="${esc(S.ui.cf.q)}" autocomplete="off" aria-label="用關鍵字篩選"></div>` : ''}
+      <div id="cityResults">${cityResultsHTML(code, region, newHref)}</div>`,
+    fab: fabHTML(newHref),
+  };
+}
+/* 城市頁搜尋框下面的部分：打字時只換這一塊，輸入框不動 */
+function cityResultsHTML(code, region, newHref) {
+  const filtering = S.ui.openDays.length > 0;
+  const { hits, unknown } = splitByDays(S.data.places.filter(p => p.country === code && p.region === region));
+  const f = S.ui.cf;
+  const words = searchWords(f.q);
+  const all = hits.filter(p => hasWords(p, words));
+  const nV = all.filter(isVisited).length;
+  const cats = CATEGORIES.filter(ct => hits.some(p => p.category === ct.id));
+  const picked = t => words.includes(plain(t));
+  const tags = tagCounts(hits).sort((a, b) => picked(b[0]) - picked(a[0])).slice(0, 15);   // 選到的排最前面，才不會捲到看不見
+  const pick = p => (f.status === 'all' || p.status === f.status) && (f.cat === 'all' || p.category === f.cat);
+  const ps = all.filter(pick);
+  let sorted = sortPlaces(ps, 'rating');
+  if (filtering) sorted = sorted.map(p => [p, dayHits(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);   // 選的每天都有開的排前面
+  const districts = groupPlaces(sorted, areaOf);
+  const narrowed = filtering || words.length > 0 || f.status !== 'all' || f.cat !== 'all';   // 有篩選時子地點直接展開，才看得到符合的
+  const cards = list => `<div class="card list">${nestedCards(list, p => ({ hideCountry: true, hideRegion: true, sub: daySubHTML(p) + p.tags.filter(t => words.some(w => plain(t).includes(w))).map(t => `<span class="tag">#${esc(t)}</span>`).join('') }), narrowed)}</div>`;
+
+  return `
+      ${tags.length ? `<div class="chips" role="group" aria-label="用過的關鍵字">${tags.map(([t, n]) => `<button class="chip${picked(t) ? ' on' : ''}" data-act="cityTag" data-v="${esc(t)}" aria-pressed="${picked(t)}">#${esc(t)} <span class="n">${n}</span></button>`).join('')}</div>` : ''}
       <div class="seg">${segBtn('cf.status', 'all', f.status, '全部', all.length)}${segBtn('cf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('cf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
       ${cats.length > 1 ? `<div class="chips">
         <button class="chip ${f.cat === 'all' ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="all">全部類別</button>
         ${cats.map(ct => `<button class="chip ${f.cat === ct.id ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="${ct.id}">${iconOf(ct)} ${ct.name}</button>`).join('')}
       </div>` : ''}
+      ${words.length ? `<p class="result-count q-count"><span>符合「${words.map(esc).join('、')}」${filtering ? '' : `：共 ${ps.length} 個地點`}</span><button class="day-clear" data-act="clearCityQ">清除</button></p>` : ''}
       ${filtering ? dayCountHTML(ps.length, true) : ''}
-      ${!ps.length ? (filtering ? `<div class="empty small">沒有${dayLabel()}確定有開的地點</div>`
+      ${!ps.length ? (words.length ? `<div class="empty small">找不到符合「${words.map(esc).join('、')}」的地點</div>` : filtering ? `<div class="empty small">沒有${dayLabel()}確定有開的地點</div>`
         : `<div class="empty small">沒有符合條件的地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`)
         : districts.length === 1 && !districts[0][0] ? cards(sorted)
           : districts.map(([d, list]) => `<section class="group">
             <h3 class="group-title">${icon('pin')} ${esc(d || '其他')}<span class="count">${list.length}</span></h3>
             ${cards(list)}
           </section>`).join('')}
-      ${filtering ? noHoursHTML(unknown.filter(pick)) : ''}`,
-    fab: fabHTML(newHref),
-  };
+      ${filtering ? noHoursHTML(unknown.filter(p => pick(p) && hasWords(p, words))) : ''}`;
 }
 
 /* ---------- 地點列表 ---------- */
 function filteredPlaces() {
   const f = S.ui.pf;
-  const q = f.q.trim().toLowerCase();
-  let ps = S.data.places.filter(p =>
+  const words = searchWords(f.q);
+  const ps = S.data.places.filter(p =>
     (f.status === 'all' || p.status === f.status) &&
     (f.cat === 'all' || p.category === f.cat) &&
     (f.country === 'all' || p.country === (f.country === '_' ? '' : f.country)) &&
-    (!f.rec || (isVisited(p) && p.recommend)));
-  if (q) {
-    ps = ps.filter(p => {
-      const c = countryInfo(p.country);
-      return [p.name, p.region, p.district, p.within, p.address, p.notes, c.name, c.en, catOf(p.category).name, ...p.tags, p.lodging && p.lodging.room]
-        .some(x => x && String(x).toLowerCase().includes(q));
-    });
-  }
+    (!f.rec || (isVisited(p) && p.recommend)) && hasWords(p, words));
   return sortPlaces(ps, f.sort);
 }
 function placeResultsHTML() {
@@ -690,7 +727,7 @@ function viewPlaces() {
   return {
     title: '所有地點', tab: 'places',
     body: `
-      <div class="searchbar">${I.search}<input id="placeSearch" data-live="places" type="search" placeholder="搜尋名稱、城市、標籤、心得…" value="${esc(f.q)}" autocomplete="off"></div>
+      <div class="searchbar">${I.search}<input id="placeSearch" data-live="places" type="search" placeholder="搜尋名稱、城市、關鍵字、心得…" value="${esc(f.q)}" autocomplete="off"></div>
       <div class="seg">${segBtn('pf.status', 'all', f.status, '全部', all.length)}${segBtn('pf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('pf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
       <div class="filters">
         <select data-chg="pf" data-k="cat" aria-label="類別">
@@ -1291,7 +1328,7 @@ function viewPlaceForm(id, q) {
         <div class="field"><span>價位</span>
           <div class="price-seg">${[1, 2, 3, 4].map(n => `<button type="button" class="${f.price === n ? 'on' : ''}" data-act="formSet" data-k="price" data-v="${n}">${'$'.repeat(n)}</button>`).join('')}</div>
         </div>
-        <label class="field"><span>標籤</span><input data-bind="tagsText" value="${esc(f.tagsText)}" placeholder="用逗號或頓號分隔，例：夜景、親子、排隊名店"></label>
+        ${tagFieldHTML(f.tagsText, f.category, 'data-bind="tagsText"')}
       </section>
 
       <section class="card pad">
@@ -2256,6 +2293,19 @@ const ACT = {
   lbNav: el => { if (!S.lb) return; S.lb.i = (S.lb.i + Number(el.dataset.d) + S.lb.ids.length) % S.lb.ids.length; showLb(); },
   expand: el => el.classList.toggle('expanded'),
 
+  /* 關鍵字欄位：點建議＝加進輸入框，再點一次拿掉 */
+  tagPick(el) {
+    const input = el.closest('.tag-field').querySelector('input'), v = el.dataset.v, ts = parseTags(input.value);
+    input.value = (ts.includes(v) ? ts.filter(t => t !== v) : [...ts, v]).join('、');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  /* 城市頁：點用過的關鍵字來篩選，再點一次取消 */
+  cityTag(el) {
+    const v = plain(el.dataset.v), ws = searchWords(S.ui.cf.q);
+    S.ui.cf.q = (ws.includes(v) ? ws.filter(w => w !== v) : [...ws.filter(w => !v.includes(w)), v]).join('、');   // 打到一半的「宵」換成「宵夜」
+    rerender();
+  },
+  clearCityQ() { S.ui.cf.q = ''; rerender(); },
   setFilter: el => { setPath(S.ui, el.dataset.k, el.dataset.v); rerender(); },
   toggleInfo: el => { const o = S.ui.infoOpen, id = el.dataset.id; o[id] = !o[id]; rerender(); },
   toggleSubs: el => { S.ui.subOpen[el.dataset.k] = !el.dataset.open; rerender(); },
@@ -2290,6 +2340,7 @@ const ACT = {
       <div id="mvRec">${recPickHTML('', 'mvRec')}</div>
       <label class="field"><span>造訪日期</span><input type="date" id="mvDate" value="${localDate()}"></label>
       <label class="field"><span>心得評論</span><textarea id="mvNotes" rows="4" placeholder="好吃嗎？值得去嗎？">${esc(p.notes)}</textarea></label>
+      ${tagFieldHTML(p.tags.join('、'), p.category, 'id="mvTags"')}
       <div class="sheet-actions"><button class="btn ghost" data-act="closeSheet">取消</button><button class="btn primary" data-act="mvSave" data-id="${esc(p.id)}">儲存</button></div>`);
   },
   mvStar(el) {
@@ -2302,7 +2353,7 @@ const ACT = {
   mvSave(el) {
     const p = placeById(el.dataset.id);
     if (!p) return;
-    Object.assign(p, { status: 'visited', rating: S.mv.rating, recommend: S.mv.rec === 'rec', notRec: S.mv.rec === 'no', visitDate: $('#mvDate').value, notes: $('#mvNotes').value.trim() });
+    Object.assign(p, { status: 'visited', rating: S.mv.rating, recommend: S.mv.rec === 'rec', notRec: S.mv.rec === 'no', visitDate: $('#mvDate').value, notes: $('#mvNotes').value.trim(), tags: parseTags($('#mvTags').value) });
     touch(p);
     closeSheet(true);
     toast('已移到「去過」🎉');
@@ -2787,8 +2838,22 @@ function liveResults(sel, html) {
   clearTimeout(liveTimer);
   liveTimer = setTimeout(() => { const r = $(sel); if (r) { r.innerHTML = html(); hydratePhotos(r); } }, 120);
 }
+const ZHUYIN = /[\u3100-\u312F\u31A0-\u31BF\u02C7\u02CA\u02CB\u02D9]/;
 const LIVE = {
   countries(el) { S.ui.countryQ = el.value; liveResults('#countryResults', countryResultsHTML); },
+  city(el) {
+    if (ZHUYIN.test(el.value)) return;   // 注音還在組字，等選完字再篩
+    S.ui.cf.q = el.value;
+    liveResults('#cityResults', () => {
+      const { parts: [, c, r] } = parseRoute();
+      const code = c === '_' ? '' : c, region = r === '_' ? '' : r;
+      return cityResultsHTML(code, region, `#/place/new?country=${encodeURIComponent(code)}&region=${encodeURIComponent(region)}`);
+    });
+  },
+  tags(el) {
+    const ts = parseTags(el.value);
+    el.closest('.tag-field').querySelectorAll('.chip').forEach(b => { const on = ts.includes(b.dataset.v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  },
   places(el) { S.ui.pf.q = el.value; liveResults('#placeResults', placeResultsHTML); },
   countryInput(el) {
     const code = resolveCountry(el.value);
@@ -2812,7 +2877,7 @@ const LIVE = {
       return;
     }
     if (hadResults) updateGList();
-    if (/[\u3100-\u312F\u31A0-\u31BF\u02C7\u02CA\u02CB\u02D9]/.test(q)) return;   // 注音還在組字，等選完字再查
+    if (ZHUYIN.test(q)) return;   // 注音還在組字，等選完字再查
     if (q === gAC.lastQ && f.gSuggest) return;
     gAC.timer = setTimeout(() => gSuggestFetch(f, q), 350);
   },
@@ -2987,7 +3052,7 @@ const SUBMIT = {
       address: (f.address || '').trim(), mapsUrl: f.mapsUrl,
       rating: visited ? f.rating : 0, recommend: visited && f.recommend, notRec: visited && !f.recommend && !!f.notRec, visitDate: visited ? f.visitDate : '',
       notes: (f.notes || '').trim(), price: f.price,
-      tags: (f.tagsText || '').split(/[,，、;；#\s]+/).map(s => s.trim()).filter(Boolean),
+      tags: parseTags(f.tagsText),
       extRatings: f.extRatings.filter(r => (r.rating != null && r.rating !== '') || r.url),
       photos: f.photos,
       lodging: f.category === 'lodging' ? f.lodging : null,
