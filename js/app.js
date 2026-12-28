@@ -113,6 +113,7 @@ const I = {
   list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
   luggage: svg('<path d="M6 20a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2"/><path d="M8 18V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v14"/><path d="M10 20h4"/><circle cx="16" cy="20" r="2"/><circle cx="8" cy="20" r="2"/>'),
   settings: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'),
+  gift: svg('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   back: svg('<path d="m15 18-6-6 6-6"/>'),
   chevR: svg('<path d="m9 18 6-6-6-6"/>'),
@@ -162,6 +163,7 @@ const S = {
     spotScope: 'city',  // 打卡地點：只看這座城市或整個國家
     lastPayer: {},      // 記帳：上次選的付款人
     collapsed: {},
+    dw: null,           // 抽獎頁的條件和結果（draw.js 的 drawState）
     subOpen: {},        // 城市頁：哪些大地點的子地點是展開的
     infoOpen: {},       // 地點頁：有子地點時，下面的資訊、評分、評論先收起來；這裡記哪些有打開
     hideDone: false,
@@ -773,24 +775,33 @@ function priceRangeText(r) {
 }
 /* 營業時間：依當地時間算出目前是否營業、今天的時段 */
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+const WEEK_MIN = 10080;   // 一週的分鐘數；時間都從星期日 00:00 算起
+const dayTime = n => `${pad(Math.floor(n % 1440 / 60))}:${pad(n % 60)}`;
+/* 現在是一週的第幾分鐘；有店家的時差就用當地時間 */
+function weekMinute(utc, at = Date.now()) {
+  if (utc == null) { const d = new Date(at); return d.getDay() * 1440 + d.getHours() * 60 + d.getMinutes(); }
+  const d = new Date(at + utc * 60000);
+  return d.getUTCDay() * 1440 + d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+/* 一段營業時間的開始和結束；跨週（週六開到週日凌晨）時結束會超過一週 */
+function periodSpan({ o, c }) {
+  const a = o[0] * 1440 + o[1] * 60 + o[2], b = c[0] * 1440 + c[1] * 60 + c[2];
+  return [a, b <= a ? b + WEEK_MIN : b];
+}
 function openState(periods, utc, at = Date.now()) {
   if (!Array.isArray(periods) || !periods.length || utc == null) return null;
   if (periods.some(x => !x.c)) return { open: true, text: '24 小時營業' };
-  const W = 10080, hm = n => `${String(Math.floor(n % 1440 / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
-  const d = new Date(at + utc * 60000);
-  const now = d.getUTCDay() * 1440 + d.getUTCHours() * 60 + d.getUTCMinutes();
+  const W = WEEK_MIN, now = weekMinute(utc, at);
   let next = null;
-  for (const { o, c } of periods) {
-    const a = o[0] * 1440 + o[1] * 60 + o[2];
-    let b = c[0] * 1440 + c[1] * 60 + c[2];
-    if (b <= a) b += W;                                   // 跨週（週六開到週日凌晨）
-    if ((now >= a && now < b) || (now + W >= a && now + W < b)) return { open: true, text: `營業中 · 到 ${hm(b)}` };
+  for (const x of periods) {
+    const [a, b] = periodSpan(x);
+    if ((now >= a && now < b) || (now + W >= a && now + W < b)) return { open: true, text: `營業中 · 到 ${dayTime(b)}` };
     const wait = (a - now + W) % W;
     if (!next || wait < next.wait) next = { wait, a };
   }
-  const day = Math.floor(next.a / 1440), diff = (day - d.getUTCDay() + 7) % 7;
+  const day = Math.floor(next.a / 1440), diff = (day - Math.floor(now / 1440) + 7) % 7;
   const when = diff === 0 && next.wait < 1440 ? '' : diff === 1 ? '明天 ' : `星期${WEEK[day]} `;
-  return { open: false, text: `休息中 · ${when}${hm(next.a)} 開門` };
+  return { open: false, text: `休息中 · ${when}${dayTime(next.a)} 開門` };
 }
 function hoursHTML(g) {
   if (g.status === 'CLOSED_PERMANENTLY') return '<b class="shut">已永久停業</b>';
@@ -1587,7 +1598,7 @@ function navHTML(tab) {
   const items = S.ui.mode === 'drink'
     ? [['drinks', '店家', I.cup], ['drinks/all', '品項', I.list], ['settings', '設定', I.settings]]
     : S.ui.mode === 'trip' ? tripNavItems(tab)
-    : [['countries', '足跡', I.globe], ['places', '地點', I.pin], ['lists', '行李清單', I.luggage], ['settings', '設定', I.settings]];
+    : [['countries', '足跡', I.globe], ['places', '地點', I.pin], ['draw', '抽獎', I.gift], ['lists', '行李清單', I.luggage], ['settings', '設定', I.settings]];
   return `<nav class="tabbar" aria-label="主選單">
     <div class="nav-brand">${art('compass')}旅遊筆記本</div>
     ${items.map(([id, label, ic]) => `<a href="#/${id}" class="tab ${tab === id ? 'active' : ''}" ${tab === id ? 'aria-current="page"' : ''}>${ic}<span>${label}</span></a>`).join('')}
@@ -1637,6 +1648,7 @@ function route(parts, q) {
       if (parts[1] === 'new') return viewPlaceForm(null, q);
       if (parts[2] === 'edit') return viewPlaceForm(parts[1], q);
       return viewPlace(parts[1]);
+    case 'draw': return viewDraw();
     case 'lists': return viewLists();
     case 'list': return viewList(parts[1]);
     case 'templates': return viewTemplates();
@@ -1657,7 +1669,7 @@ function route(parts, q) {
 /* 簡易導覽堆疊：讓「返回」盡量用瀏覽器上一頁（保留捲動位置、不重複堆疊歷史） */
 const NAV = { stack: [], pending: null };
 const prevKey = () => NAV.stack[NAV.stack.length - 2] || null;
-const LIST_ROUTE = /^#\/(places|countries|country\/|list\/|lists)/;
+const LIST_ROUTE = /^#\/(places|countries|country\/|draw|list\/|lists)/;
 function navBack() { NAV.pending = 'pop'; history.back(); }
 function navReplace(h) { NAV.pending = 'replace'; location.replace(h); }
 
@@ -3086,6 +3098,9 @@ Object.assign(LIVE, TRIP_LIVE);
 Object.assign(CHG, TRIP_CHG);
 Object.assign(SUBMIT, TRIP_SUBMIT);
 /* 共用筆記本的動作（js/sync.js） */
+Object.assign(ACT, DRAW_ACT);
+Object.assign(CHG, DRAW_CHG);
+
 Object.assign(ACT, SYNC_ACT);
 
 /* ============================================================

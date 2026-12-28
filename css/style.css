@@ -1223,6 +1223,43 @@ input:focus, select:focus, textarea:focus { border-color: var(--ink); box-shadow
 .sub-add .btn { flex: none; }
 
 /* ============================================================
+ * 抽獎：今天吃什麼
+ * ============================================================ */
+.draw-form { margin-top: 8px; }
+.draw-form .day-chip { min-height: 40px; }
+.draw-meals { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.draw-meals .chip { justify-content: center; padding: 0 2px; }
+.field.draw-count { flex-direction: row; align-items: center; justify-content: space-between; }
+.stepper { display: flex; align-items: center; gap: 4px; padding: 2px; border: 1.5px solid var(--line-2); border-radius: 999px; background: var(--card-2); }
+.stepper .icon-btn { font-size: 22px; font-weight: 700; }
+.stepper .icon-btn:disabled { opacity: .3; }
+.stepper b { min-width: 34px; text-align: center; font-size: 20px; font-variant-numeric: tabular-nums; }
+#drawStage { scroll-margin: 70px 0 calc(var(--nav-h) + var(--safe-b) + 16px); }
+.draw-box {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  min-height: 200px; margin-bottom: 14px; padding: 18px 16px; text-align: center;
+  background: var(--card); border: 2px dashed var(--ink); border-radius: var(--wob);
+}
+.draw-box .hic { width: 52px; height: 52px; }
+.draw-box p { font-weight: 700; font-size: 16px; }
+.draw-box small { display: block; margin-top: 2px; color: var(--muted); font-weight: 500; font-size: 13.5px; }
+.draw-n { font-size: 30px; line-height: 1.1; color: var(--primary); }
+.draw-box .btn, .draw-btns .btn { min-width: 150px; }
+.draw-box.rolling b { font-size: 22px; overflow-wrap: anywhere; }
+.draw-box.rolling .hic { animation: draw-shake .28s linear infinite; }
+.draw-win { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 4px 0 12px; font-size: 20px; font-weight: 800; letter-spacing: .03em; }
+.draw-win .hic { width: 32px; height: 32px; }
+.draw-hits .row { animation: draw-pop .35s ease-out both; }
+.draw-hits .row:nth-child(n+2) { animation-delay: .1s; }
+.draw-hits .row:nth-child(n+3) { animation-delay: .2s; }
+.draw-hits .row:nth-child(n+4) { animation-delay: .3s; }
+.draw-hits .row:only-child b { font-size: 19px; }
+.draw-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 14px 0; }
+.draw-unsure { display: flex; width: fit-content; max-width: 100%; margin: 0 auto 14px; }
+@keyframes draw-shake { 0%, 100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg) translateY(-3px); } }
+@keyframes draw-pop { from { opacity: 0; transform: scale(.9); } }
+
+/* ============================================================
  * 觸控與閱讀：手指好按、字看得清楚
  * ============================================================ */
 /* 篩選列。選單的字要 16px，不然 iPhone 一點就會把整個畫面放大 */
