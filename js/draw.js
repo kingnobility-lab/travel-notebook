@@ -108,16 +108,17 @@ function drawZones() {
 
 /* 一個地點來不來得及去吃。st：
  *   sure 時段符合　est 依所在場館推估　ask 時間待確認
- *   short 開不滿 1 小時　left 這一餐剩不到 1 小時　shut 那時沒開　over 這一餐已經結束　gone 停業　bad 完全不推薦
+ *   short 開不滿 1 小時　shut 那時沒開　over 這一餐已經結束　gone 停業　bad 完全不推薦
+ * tail：這一餐剩不到 1 小時，改看從現在起會不會再開滿 1 小時（店開得比用餐時段晚也算）
  * date 是 null 就用當地最近的那一餐；segs 是碰得到這一餐的營業時段（當地分鐘） */
 function drawCheck(p, m, date, utc, at) {
   const now = localMinute(utc, at), D = date ?? mealDay(m, now), day0 = D * 1440;
-  const from = Math.max(now, day0 + m.from), to = day0 + m.to;
-  const h = hoursFrom(p), g = h.google, r = { p, h, D, st: '', segs: null, always: false, text: '' };
+  const from = Math.max(now, day0 + m.from), end = day0 + m.to, to = Math.max(end, from + DRAW_MIN);
+  const h = hoursFrom(p), g = h.google, r = { p, h, D, st: '', segs: null, always: false, text: '', tail: end > now && to > end };
   const is = st => { r.st = st; return r; };
   if (p.notRec) return is('bad');
   if ([p, h].some(x => x.google && /^CLOSED_/.test(x.google.status))) return is('gone');
-  if (to <= now) return is('over');
+  if (end <= now) return is('over');
   const spans = g ? weekSpans(g.periods) : null, dow = dowOf(D);
   if (spans === 'always') { r.always = true; r.segs = [[from, to]]; }
   else if (spans) {
@@ -133,7 +134,6 @@ function drawCheck(p, m, date, utc, at) {
   }
   const best = r.segs ? Math.max(0, ...r.segs.map(([a, b]) => Math.min(b, to) - Math.max(a, from))) : null;   // 最長連續開多久
   if (best === 0) return is('shut');
-  if (to - from < DRAW_MIN) return is('left');
   if (best != null && best < DRAW_MIN) return is('short');
   return is(!spans ? 'ask' : h === p ? 'sure' : 'est');
 }
@@ -193,11 +193,13 @@ function drawSegText(r, withDate) {
     return head + (b - a >= 1440 ? '整天' : `${dayTime(a)}–${dayTime(b)}`);
   }).join('、') + ' 營業';
 }
-const DRAW_WHY = { short: '這一餐開不滿 1 小時', left: '這一餐剩不到 1 小時', shut: '這一餐的時間沒開', over: '這一餐已經結束', gone: '已停業或暫停營業', bad: '你標了「完全不推薦」' };
+const DRAW_WHY = { short: '這一餐開不滿 1 小時', shut: '這一餐的時間沒開', over: '這一餐已經結束', gone: '已停業或暫停營業', bad: '你標了「完全不推薦」' };
+const DRAW_WHY_TAIL = { short: '接下來 1 小時不會一直開著', shut: '接下來 1 小時沒開' };
+const drawWhy = r => (r.tail && DRAW_WHY_TAIL[r.st]) || DRAW_WHY[r.st];
 function drawCard(r, pl) {
-  const known = r.segs && r.segs.length && ['sure', 'est', 'short', 'left'].includes(r.st);
+  const known = r.segs && r.segs.length && ['sure', 'est', 'short'].includes(r.st);
   const time = known ? `<span class="od ${pl.ok(r) ? 'on' : 'off'}">${esc(drawSegText(r, pl.mixed))}</span>` : '';
-  const why = DRAW_WHY[r.st] ? `<span class="od off">${DRAW_WHY[r.st]}</span>` : '';
+  const why = drawWhy(r) ? `<span class="od off">${drawWhy(r)}</span>` : '';
   const ask = r.st === 'ask' ? `<span class="od off">${r.text ? `${dayName(dowOf(r.D))} ${esc(r.text)}，出發前先確認` : '沒有營業時間資料，出發前先確認'}</span>` : '';
   const est = r.h !== r.p && (known || r.st === 'ask') ? `<span class="muted small">依${esc(r.h.name)}推估，不一定有開</span>` : '';
   return placeCard(r.p, { sub: time + why + ask + est });
@@ -225,16 +227,13 @@ function drawEmptyHTML(w, pl) {
   } else if (pl.over) {
     head = `${pl.when}已經結束了`;
     btns = btn('drawDate', D + 1, `改抽${drawWhen(m, D + 1, pl.now)}`, 'primary') + btn('drawDate', D + 7, `改抽下${dayText(D + 7)}`);
-  } else if (pl.left < DRAW_MIN) {
-    const next = MEALS[(MEALS.indexOf(m) + 1) % MEALS.length];
-    head = `${pl.when}剩 ${pl.left} 分鐘，未滿 1 小時`;
-    why = '時間太趕，先不抽這一餐';
-    btns = btn('drawDate', D + 1, `改抽${drawWhen(m, D + 1, pl.now)}`, 'primary') + btn('drawNext', next.id, `改抽${next.name}`);
   } else {
-    head = `${picked}${pl.when} 0 間`;
-    why = [['shut', '那時沒開'], ['short', '開不滿 1 小時'], ['left', '剩不到 1 小時'], ['over', '已經結束'], ['est', '依場館推估'], ['ask', '時間待確認'], ['gone', '停業'], ['bad', '完全不推薦']]
+    const next = MEALS[(MEALS.indexOf(m) + 1) % MEALS.length], tail = pl.left < DRAW_MIN;
+    head = tail ? `${picked}${pl.when}剩 ${pl.left} 分鐘，沒有確定會再開滿 1 小時的店` : `${picked}${pl.when} 0 間`;
+    why = [['shut', tail ? '沒開' : '那時沒開'], ['short', '開不滿 1 小時'], ['over', '已經結束'], ['est', '依場館推估'], ['ask', '時間待確認'], ['gone', '停業'], ['bad', '完全不推薦']]
       .filter(([st]) => n(st)).map(([st, t]) => `${t} ${n(st)} 間`).join('、') + (unsure ? '。時間不確定的可以按下面一起抽' : '');
-    btns = widen + (n('over') || n('left') ? btn('drawDate', D + 1, `改抽${dayText(D + 1)} ${m.name}`) : '');
+    btns = widen + (tail ? btn('drawDate', D + 1, `改抽${drawWhen(m, D + 1, pl.now)}`) + btn('drawNext', next.id, `改抽${next.name}`)
+      : n('over') || base.some(r => r.tail) ? btn('drawDate', D + 1, `改抽${dayText(D + 1)} ${m.name}`) : '');
   }
   return `<div class="draw-box">${icon('gift')}<p>${head}${why ? `<small>${why}</small>` : ''}</p>${btns ? `<div class="draw-btns">${btns}</div>` : ''}</div>`;
 }
@@ -249,7 +248,7 @@ function drawStageHTML(w, pl) {
   if (cur) {
     const row = id => pl.rows.find(r => r.p.id === id);
     const rows = cur.ids.map(row), here = rows.filter(Boolean), lost = rows.length - here.length;
-    const go = here.length === 1 && cur.ids.length === 1 && (pl.ok(here[0]) || ['left', 'short'].includes(here[0].st)) ? here[0].p : null;   // 後來停業、改成不推薦的，就不再帶你去
+    const go = here.length === 1 && cur.ids.length === 1 && (pl.ok(here[0]) || here[0].st === 'short') ? here[0].p : null;   // 後來停業、改成不推薦的，就不再帶你去
     top = `<h2 class="draw-win">${icon('party')} <span>${pl.when}抽到 ${cur.ids.length} 間</span></h2>
       ${here.length ? `<div class="card list draw-hits">${here.map(r => drawCard(r, pl)).join('')}</div>` : ''}
       ${lost ? `<p class="no-hours-tip">有 ${lost} 間後來刪除或改了類別、地區，不列在這裡。</p>` : ''}
@@ -258,18 +257,18 @@ function drawStageHTML(w, pl) {
       ${all.length ? '' : drawEmptyHTML(w, pl)}`;
   } else if (all.length) {
     const split = w.unsure && unsure.length ? `<small>確定 ${sure.length}${parts ? `、${parts}` : ''}</small>` : '';
-    top = `<div class="draw-box">${icon('gift')}<p><b class="draw-n">${all.length}</b> 間可以抽${split}<small>${pl.when} ${dayTime(m.from)}–${dayTime(m.to)}</small></p>${btn}</div>`;
+    top = `<div class="draw-box">${icon('gift')}<p><b class="draw-n">${all.length}</b> 間可以抽${split}<small>${pl.when} ${dayTime(m.from)}–${dayTime(m.to)}</small>${pl.left < DRAW_MIN ? '<small>這一餐快結束了，<br>只算從現在起還會開滿 1 小時的店</small>' : ''}</p>${btn}</div>`;
   } else top = drawEmptyHTML(w, pl);
   /* 時間過了、換到下一餐：上次抽到的還看得到，但分開放，也不再帶地圖連結 */
   const old = !cur && w.hits ? w.hits.ids.map(placeById).filter(Boolean) : [];
   const state = p => (p.notRec ? DRAW_WHY.bad : p.google && /^CLOSED_/.test(p.google.status) ? DRAW_WHY.gone : '');
   const past = old.length ? `<section class="draw-old"><h3 class="group-title">上次抽到的（${w.hits.label}）</h3><div class="card list">${old.map(p => placeCard(p, { sub: state(p) ? `<span class="od off">${state(p)}</span>` : '' })).join('')}</div></section>` : '';
-  const no = ['short', 'left', 'shut', 'over', 'gone', 'bad'].flatMap(by);
+  const no = ['short', 'shut', 'over', 'gone', 'bad'].flatMap(by);
   return `${top}${more}${past}
     ${drawFold('可以抽的名單', all, pl)}
     ${w.unsure ? '' : drawFold('時間不確定的', unsure, pl, '場館有開，不代表裡面每一攤都有開；沒有營業時間資料的，打開地點按「更新 Google 資料」就能補上。')}
     ${drawFold('這次抽不到的', no, pl)}
-    <p class="no-hours-tip">用餐時段裡要連續開滿 1 小時才會抽到。依 Google 上的一般營業時間判斷，國定假日可能不同。</p>`;
+    <p class="no-hours-tip">用餐時段裡要連續開滿 1 小時才會抽到；這一餐剩不到 1 小時的時候，改看從現在起會不會再開滿 1 小時。依 Google 上的一般營業時間判斷，國定假日可能不同。</p>`;
 }
 function drawFormHTML(w, pl) {
   const { m, D, now } = pl, cities = drawCities(), codes = [...new Set(cities.map(c => c.country))], today = dayOf(now);
