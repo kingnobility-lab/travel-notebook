@@ -154,7 +154,7 @@ const S = {
     openDays: [],   // 足跡頁「哪天有開」選的星期（0＝星期日）
     dayBar: false,  // 國家、城市頁要不要顯示星期列（按「清除」或回首頁沒選星期時收起）
     pf: { q: '', status: 'all', cat: 'all', country: 'all', sort: 'recent', rec: false },
-    cf: { status: 'all', cat: 'all', q: '' },
+    cf: { status: 'all', cat: 'all', q: '', tags: [] },   // 城市頁的條件；tags：點選的關鍵字（plain 過的）
     cfCode: null,
     mode: 'travel',
     drinkQ: '',
@@ -165,6 +165,7 @@ const S = {
     collapsed: {},
     dw: null,           // 抽獎頁的條件和結果（draw.js 的 drawState）
     subOpen: {},        // 城市頁：哪些大地點的子地點是展開的
+    subQ: { sig: '', open: {} },   // 篩選中的展開、收合另外記；條件一變就重來，清除篩選後回到上面那份
     infoOpen: {},       // 地點頁：有子地點時，下面的資訊、評分、評論先收起來；這裡記哪些有打開
     hideDone: false,
     listEdit: null,
@@ -268,6 +269,33 @@ function normalizeData(d) {
     templates: Array.isArray(d.templates) ? d.templates.map(normTpl).filter(Boolean) : defaultTemplates(),
     settings: { googleKey: '', lastBackup: 0, ...(d.settings && typeof d.settings === 'object' ? d.settings : {}) },
   };
+}
+
+/* 備份裡編號（id）重複的地點：同一個地點留比較新的；不同地點就給後面那個新編號，旅遊手冊裡指到它的一起改。
+ * 新編號是固定的，同一份備份再匯入一次也不會越來越多 */
+function splitDupIds(d) {
+  const by = new Map(), used = new Set(d.places.map(p => p.id)), res = { same: 0, split: 0 };
+  const key = p => [spotKey(p.name), p.country, spotKey(p.region)].join('|');
+  for (const p of d.places) {
+    if (!by.has(p.id)) { by.set(p.id, [p]); continue; }
+    const list = by.get(p.id), i = list.findIndex(q => key(q) === key(p));
+    if (i < 0) list.push(p);
+    else { res.same++; if (p.updatedAt > list[i].updatedAt) list[i] = p; }
+  }
+  d.places = [...by].flatMap(([id, list]) => {
+    list.slice(1).forEach((p, i) => {
+      let n = i + 2;
+      while (used.has(`${id}-${n}`)) n++;
+      p.id = `${id}-${n}`;
+      used.add(p.id);
+      res.split++;
+      const mine = (ref, name) => ref === id && spotKey(name) === spotKey(p.name) && spotKey(name) !== spotKey(list[0].name);
+      for (const s of d.stops) if (mine(s.placeId, s.title)) s.placeId = p.id;
+      for (const t of d.trips) for (const s of t.stays) if (mine(s.placeId, s.name)) s.placeId = p.id;
+    });
+    return list;
+  });
+  return res;
 }
 
 /* ---------- 計算 ---------- */
@@ -443,14 +471,16 @@ function placeCard(p, o = {}) {
       <span class="row-sub">${status}${ext ? `<span class="ext-chip">${esc(ext.label)} ★${esc(ext.text)}</span>` : ''}${p.within && !o.hideWithin ? `<span class="in-chip">${icon('pin')} ${esc(p.within)}</span>` : ''}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ''}
     </span>${I.chevR}</a>`;
 }
-/* 地點卡片，子地點收在大地點底下，按一下展開 */
-function nestedCards(list, optOf, open0) {
+/* 地點卡片，子地點收在大地點底下，按一下展開。sig：目前的篩選條件；有篩選時預設展開，才看得到符合的 */
+function nestedCards(list, optOf, sig) {
+  if (sig && S.ui.subQ.sig !== sig) S.ui.subQ = { sig, open: {} };
+  const store = sig ? S.ui.subQ.open : S.ui.subOpen;
   return nestPlaces(list).map(r => {
     if (!r.subs.length) return placeCard(r.big, optOf(r.big));
-    const open = S.ui.subOpen[r.key] ?? open0;
+    const open = store[r.key] ?? !!sig;
     const n = r.subs.length;
     const names = esc(r.subs.slice(0, 3).map(p => p.name).join('、') + (n > 3 ? '⋯' : ''));
-    const attrs = `type="button" data-act="toggleSubs" data-k="${esc(r.key)}" data-open="${open ? 1 : ''}" aria-expanded="${open}"`;
+    const attrs = `type="button" data-act="toggleSubs" data-k="${esc(r.key)}" ${sig ? 'data-q="1"' : ''} data-open="${open ? 1 : ''}" aria-expanded="${open}"`;
     const head = r.big
       ? `${placeCard(r.big, optOf(r.big))}<button class="sub-toggle" ${attrs}><b>${n} 個子地點</b><span>${names}</span>${I.chevD}</button>`
       : `<button class="row place-row sub-head" ${attrs}><span class="thumb thumb-emoji cat-other">${icon('pin')}</span>
@@ -478,22 +508,35 @@ function hasWords(p, words) {
   const text = plain([p.name, p.region, p.district, p.within, p.address, p.notes, c.name, c.en, catOf(p.category).name, ...p.tags, p.lodging && p.lodging.room].filter(Boolean).join('\n'));
   return words.every(w => text.includes(w));
 }
-/* 用過的關鍵字，用得多的在前：[[字, 幾個地點], …] */
+/* 有沒有這個關鍵字：整個字一樣才算（「平價套餐」不算「平價」），大小寫、臺／台視為相同。k 要先用 plain 處理過 */
+const hasTag = (p, k) => p.tags.some(t => plain(t) === k);
+/* 用過的關鍵字，用得多的在前：[[顯示的字, 幾個地點, plain 過的字], …]；ABC 和 abc 算同一個，顯示比較常用的寫法 */
 function tagCounts(ps) {
-  const n = new Map();
-  for (const p of ps) for (const t of new Set(p.tags)) n.set(t, (n.get(t) || 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant'));
+  const by = new Map();
+  for (const p of ps) {
+    const seen = new Set();
+    for (const t of p.tags) {
+      const k = plain(t);
+      if (!by.has(k)) by.set(k, { n: 0, as: new Map() });
+      const x = by.get(k);
+      x.as.set(t, (x.as.get(t) || 0) + 1);
+      if (!seen.has(k)) { seen.add(k); x.n++; }
+    }
+  }
+  return [...by].map(([k, x]) => [[...x.as].sort((a, b) => b[1] - a[1])[0][0], x.n, k])
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant'));
 }
 /* 可以點的建議：同類別用過的 → 常用的 → 其他類別用過的 */
 function tagIdeas(cat) {
-  const used = ps => tagCounts(ps).map(x => x[0]);
-  return [...new Set([...used(S.data.places.filter(p => p.category === cat)).slice(0, 6), ...(TAG_IDEAS[cat] || TAG_IDEAS.other), ...used(S.data.places)])].slice(0, 8);
+  const used = ps => tagCounts(ps).map(x => x[0]), seen = new Set();
+  return [...used(S.data.places.filter(p => p.category === cat)).slice(0, 6), ...(TAG_IDEAS[cat] || TAG_IDEAS.other), ...used(S.data.places)]
+    .filter(t => !seen.has(plain(t)) && seen.add(plain(t))).slice(0, 8);
 }
 /* 關鍵字欄位（評價視窗、地點表單共用）：點建議或自己打 */
 function tagFieldHTML(text, cat, attrs) {
-  const on = parseTags(text);
+  const on = parseTags(text).map(plain);
   return `<div class="field tag-field"><span>關鍵字（點一下加入，也可以自己打）</span>
-    <div class="pick">${tagIdeas(cat).map(t => `<button type="button" class="chip${on.includes(t) ? ' on' : ''}" data-act="tagPick" data-v="${esc(t)}" aria-pressed="${on.includes(t)}">${esc(t)}</button>`).join('')}</div>
+    <div class="pick">${tagIdeas(cat).map(t => `<button type="button" class="chip${on.includes(plain(t)) ? ' on' : ''}" data-act="tagPick" data-v="${esc(t)}" aria-pressed="${on.includes(plain(t))}">${esc(t)}</button>`).join('')}</div>
     <input ${attrs} data-live="tags" value="${esc(text)}" placeholder="用逗號或頓號分隔，例：宵夜、平價" autocomplete="off" aria-label="關鍵字">
     <small class="muted">之後在城市頁輸入關鍵字，就能把它篩出來</small></div>`;
 }
@@ -557,7 +600,7 @@ function countryResultsHTML() {
   }));
   const matchQ = (c, areas) => c.name.toLowerCase().includes(q) || c.en.toLowerCase().includes(q) || areas.some(x => x.toLowerCase().includes(q));
   if (q) rows = rows.filter(r => matchQ(r.c, [...r.regions, ...r.districts]));
-  const head = filtering ? dayCountHTML(rows.reduce((s, r) => s + r.ps.length, 0)) : '';
+  const head = filtering ? dayCountHTML(rows.flatMap(r => r.ps)) : '';
   const tail = filtering ? noHoursHTML(q ? unknown.filter(p => matchQ(countryInfo(p.country), [p.region, p.district].filter(Boolean))) : unknown) : '';
   if (!rows.length) return `${head}<div class="empty small">${filtering ? `沒有${dayLabel()}確定有開的地點` : '找不到符合的國家或城市'}</div>${tail}`;
   let html = head;
@@ -624,7 +667,7 @@ function viewCountry(code) {
         <div><h2>${esc(c.name)}</h2><p>${[c.en, continent && continent.name].filter(Boolean).map(esc).join(' · ')}</p></div>
         <div class="country-hero-stats"><span><b>${nV}</b>去過</span><span><b>${all.length - nV}</b>想去</span><span><b>${cities.filter(([r]) => r).length}</b>城市</span></div>
       </section>
-      ${filtering || S.ui.dayBar ? dayFilterHTML() : ''}${filtering ? dayCountHTML(all.length) : ''}
+      ${filtering || S.ui.dayBar ? dayFilterHTML() : ''}${filtering ? dayCountHTML(all) : ''}
       ${cities.length ? `<section class="group">
         <h3 class="group-title">${icon('city')} 城市<span class="count">${cities.length}</span></h3>
         <div class="card list">${cities.map(([r, list]) => cityRow(code, r, list)).join('')}</div>
@@ -642,11 +685,12 @@ function viewCountry(code) {
 }
 
 /* ---------- 單一城市（依區） ---------- */
+function newCF() { return { status: 'all', cat: 'all', q: '', tags: [] }; }
 function viewCity(code, region) {
   if (code === '_') code = '';
   if (region === '_') region = '';
   const key = cityHref(code, region);
-  if (S.ui.cfCode !== key) { S.ui.cf = { status: 'all', cat: 'all', q: '' }; S.ui.cfCode = key; }
+  if (S.ui.cfCode !== key) { S.ui.cf = newCF(); S.ui.cfCode = key; }
   const c = countryInfo(code);
   const newHref = `#/place/new?country=${encodeURIComponent(code)}&region=${encodeURIComponent(region)}`;
   const name = region || '未填城市';
@@ -665,39 +709,58 @@ function viewCity(code, region) {
 /* 城市頁搜尋框下面的部分：打字時只換這一塊，輸入框不動 */
 function cityResultsHTML(code, region, newHref) {
   const filtering = S.ui.openDays.length > 0;
-  const { hits, unknown } = splitByDays(S.data.places.filter(p => p.country === code && p.region === region));
+  const scope = S.data.places.filter(p => p.country === code && p.region === region);
+  const { hits, unknown } = splitByDays(scope);
   const f = S.ui.cf;
   const words = searchWords(f.q);
-  const all = hits.filter(p => hasWords(p, words));
+  const searching = words.length > 0 || f.tags.length > 0;
+  /* 除了「已去過／想去」以外的條件都先套用，那三顆按鈕上的數字才會等於點下去的結果 */
+  const found0 = p => hasWords(p, words) && f.tags.every(k => hasTag(p, k));
+  const fits = p => (f.cat === 'all' || p.category === f.cat) && found0(p);
+  const byStatus = p => f.status === 'all' || p.status === f.status;
+  const all = hits.filter(fits), ps = all.filter(byStatus), maybe = unknown.filter(p => fits(p) && byStatus(p));
   const nV = all.filter(isVisited).length;
-  const cats = CATEGORIES.filter(ct => hits.some(p => p.category === ct.id));
-  const picked = t => words.includes(plain(t));
-  const tags = tagCounts(hits).sort((a, b) => picked(b[0]) - picked(a[0])).slice(0, 15);   // 選到的排最前面，才不會捲到看不見
-  const pick = p => (f.status === 'all' || p.status === f.status) && (f.cat === 'all' || p.category === f.cat);
-  const ps = all.filter(pick);
+  const cats = CATEGORIES.filter(ct => ct.id === f.cat || hits.some(p => p.category === ct.id));   // 選到的類別就算 0 間也要留著，才按得到「全部類別」
+  /* 關鍵字的數字＝點下去會列出幾個；選到的排最前面，0 個也留著才能取消 */
+  const now = tagCounts(ps), names = f.tags.length ? new Map(tagCounts(scope).map(([t, , k]) => [k, t])) : null;
+  const tags = [...f.tags.map(k => [names.get(k) || k, ps.length, k]), ...now.filter(x => !f.tags.includes(x[2]))].slice(0, Math.max(15, f.tags.length));
   let sorted = sortPlaces(ps, 'rating');
-  if (filtering) sorted = sorted.map(p => [p, dayHits(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);   // 選的每天都有開的排前面
+  if (filtering) sorted = sorted.map(p => [p, dayHits(p)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);   // 選的每天都有開的排前面，只開到凌晨的排後面
   const districts = groupPlaces(sorted, areaOf);
-  const narrowed = filtering || words.length > 0 || f.status !== 'all' || f.cat !== 'all';   // 有篩選時子地點直接展開，才看得到符合的
-  const cards = list => `<div class="card list">${nestedCards(list, p => ({ hideCountry: true, hideRegion: true, sub: daySubHTML(p) + p.tags.filter(t => words.some(w => plain(t).includes(w))).map(t => `<span class="tag">#${esc(t)}</span>`).join('') }), narrowed)}</div>`;
+  const narrowed = filtering || searching || f.status !== 'all' || f.cat !== 'all';
+  const sig = narrowed ? JSON.stringify([code, region, S.ui.openDays, words, f.tags, f.status, f.cat]) : '';
+  const tagHit = t => f.tags.includes(plain(t)) || words.some(w => plain(t).includes(w));
+  const cards = list => `<div class="card list">${nestedCards(list, p => ({ hideCountry: true, hideRegion: true, sub: daySubHTML(p) + p.tags.filter(tagHit).map(t => `<span class="tag">#${esc(t)}</span>`).join('') }), sig)}</div>`;
+
+  const label = [...f.tags.map(k => '#' + (names.get(k) || k)), ...words.map(w => `「${w}」`)].map(esc).join('、').replace(/^#/, ' #');
+  const clear = '<button class="day-clear" data-act="clearCity">清除全部條件</button>';
+  const total = scope.filter(p => fits(p) && byStatus(p)).length;   // 不管哪天有開，符合其他條件的有幾個
+  let found = `共 ${ps.length} 個地點`;
+  if (searching && filtering) {
+    const est = ps.filter(isBorrowed).length, off = total - ps.length - maybe.length;
+    found = `${total} 個地點，${[`${dayLabel()}確定有開 ${ps.length - est} 個`, est && `依所在場館推估有開 ${est} 個`, maybe.length && `時間待確認 ${maybe.length} 個`, off && `沒開 ${off} 個`].filter(Boolean).join('、')}`;
+  }
+  const wider = f.cat !== 'all' || f.status !== 'all' ? hits.filter(found0).length : 0;   // 是被類別或「已去過／想去」擋掉的：講清楚，不要讓人以為沒有
+  const none = (maybe.length ? `沒有${dayLabel()}確定有開的，下面 ${maybe.length} 個的營業時間還不確定`
+    : filtering && total ? `符合的 ${total} 個${dayLabel()}都沒開`
+      : searching && !wider ? `找不到符合${label}的地點` : filtering ? `沒有${dayLabel()}確定有開的地點` : '沒有符合條件的地點')
+    + (!ps.length && wider ? `<span>其他類別或狀態有 ${wider} 個</span>` : '');
 
   return `
-      ${tags.length ? `<div class="chips" role="group" aria-label="用過的關鍵字">${tags.map(([t, n]) => `<button class="chip${picked(t) ? ' on' : ''}" data-act="cityTag" data-v="${esc(t)}" aria-pressed="${picked(t)}">#${esc(t)} <span class="n">${n}</span></button>`).join('')}</div>` : ''}
+      ${tags.length ? `<div class="chips" role="group" aria-label="用過的關鍵字">${tags.map(([t, n, k]) => { const on = f.tags.includes(k); return `<button class="chip${on ? ' on' : ''}" data-act="cityTag" data-v="${esc(t)}" aria-pressed="${on}">#${esc(t)} <span class="n">${n}</span></button>`; }).join('')}</div>` : ''}
       <div class="seg">${segBtn('cf.status', 'all', f.status, '全部', all.length)}${segBtn('cf.status', 'visited', f.status, '✓ 已去過', nV)}${segBtn('cf.status', 'wishlist', f.status, '♡ 想去', all.length - nV)}</div>
-      ${cats.length > 1 ? `<div class="chips">
+      ${cats.length > 1 || f.cat !== 'all' ? `<div class="chips">
         <button class="chip ${f.cat === 'all' ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="all">全部類別</button>
         ${cats.map(ct => `<button class="chip ${f.cat === ct.id ? 'on' : ''}" data-act="setFilter" data-k="cf.cat" data-v="${ct.id}">${iconOf(ct)} ${ct.name}</button>`).join('')}
       </div>` : ''}
-      ${words.length ? `<p class="result-count q-count"><span>符合「${words.map(esc).join('、')}」${filtering ? '' : `：共 ${ps.length} 個地點`}</span><button class="day-clear" data-act="clearCityQ">清除</button></p>` : ''}
-      ${filtering ? dayCountHTML(ps.length, true) : ''}
-      ${!ps.length ? (words.length ? `<div class="empty small">找不到符合「${words.map(esc).join('、')}」的地點</div>` : filtering ? `<div class="empty small">沒有${dayLabel()}確定有開的地點</div>`
-        : `<div class="empty small">沒有符合條件的地點<br><a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a></div>`)
+      ${searching ? `<p class="result-count q-count"><span>符合${label}：${found}</span>${clear}</p>` : filtering ? dayCountHTML(ps, true) : ''}
+      ${!ps.length ? `<div class="empty small">${none}<br>${narrowed && !searching ? `<button class="btn ghost sm" data-act="clearCity">清除全部條件</button>` : ''}${filtering || searching ? '' : `<a class="btn ghost sm" href="${newHref}">${I.plus} 新增地點</a>`}</div>`
         : districts.length === 1 && !districts[0][0] ? cards(sorted)
           : districts.map(([d, list]) => `<section class="group">
             <h3 class="group-title">${icon('pin')} ${esc(d || '其他')}<span class="count">${list.length}</span></h3>
             ${cards(list)}
           </section>`).join('')}
-      ${filtering ? noHoursHTML(unknown.filter(p => pick(p) && hasWords(p, words))) : ''}`;
+      ${filtering ? noHoursHTML(maybe, !ps.length) : ''}`;
 }
 
 /* ---------- 地點列表 ---------- */
@@ -783,18 +846,41 @@ function weekMinute(utc, at = Date.now()) {
   const d = new Date(at + utc * 60000);
   return d.getUTCDay() * 1440 + d.getUTCHours() * 60 + d.getUTCMinutes();
 }
-/* 一段營業時間的開始和結束；跨週（週六開到週日凌晨）時結束會超過一週 */
-function periodSpan({ o, c }) {
-  const a = o[0] * 1440 + o[1] * 60 + o[2], b = c[0] * 1440 + c[1] * 60 + c[2];
-  return [a, b <= a ? b + WEEK_MIN : b];
+/* 店家跟世界標準時間差幾分鐘；資料壞掉就當作沒有 */
+const utcOf = g => (g && Number.isFinite(g.utc) && Math.abs(g.utc) <= 900 ? g.utc : null);
+/* 營業時段整理成一週裡的 [開始, 結束]（分鐘；跨週的，例如週六開到週日凌晨，結束會超過一週）。
+ * 24 小時營業回傳 'always'；沒有資料、或有任何一筆看不懂就回傳 null，當作時間待確認，不亂猜 */
+function weekSpans(periods) {
+  if (!Array.isArray(periods) || !periods.length) return null;
+  const min = t => (Array.isArray(t) && t.length === 3 && t.every(Number.isInteger) && t[0] >= 0 && t[0] <= 6 && t[2] >= 0 && t[2] <= 59
+    && t[1] >= 0 && (t[1] <= 23 || (t[1] === 24 && !t[2])) ? t[0] * 1440 + t[1] * 60 + t[2] : null);
+  if (periods.length === 1 && periods[0] && periods[0].c == null) return min(periods[0].o) === 0 ? 'always' : null;   // Google 的 24 小時營業：只有一筆，星期日 00:00 開、沒有關
+  const out = [];
+  for (const x of periods) {
+    const a = min(x && x.o), b = min(x && x.c);
+    if (a == null || b == null || (b <= a && x.o[0] === x.c[0])) return null;
+    out.push([a, b <= a ? b + WEEK_MIN : b]);
+  }
+  return out;
 }
+/* 重疊和相連的時段合併，才不會重複計算 */
+function mergeSpans(list) {
+  const out = [];
+  for (const [a, b] of [...list].sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b); else out.push([a, b]);
+  }
+  return out;
+}
+/* 每週重複的時段裡，碰得到 from～to（一週的第幾分鐘）的那幾段；保留完整的開關門時間，不裁切 */
+const spansIn = (spans, from, to) => mergeSpans(spans.flatMap(([a, b]) => [-WEEK_MIN, 0, WEEK_MIN].map(k => [a + k, b + k]))).filter(([a, b]) => b > from && a < to);
 function openState(periods, utc, at = Date.now()) {
-  if (!Array.isArray(periods) || !periods.length || utc == null) return null;
-  if (periods.some(x => !x.c)) return { open: true, text: '24 小時營業' };
+  const spans = weekSpans(periods);
+  if (!spans || utc == null) return null;
+  if (spans === 'always') return { open: true, text: '24 小時營業' };
   const W = WEEK_MIN, now = weekMinute(utc, at);
   let next = null;
-  for (const x of periods) {
-    const [a, b] = periodSpan(x);
+  for (const [a, b] of spans) {
     if ((now >= a && now < b) || (now + W >= a && now + W < b)) return { open: true, text: `營業中 · 到 ${dayTime(b)}` };
     const wait = (a - now + W) % W;
     if (!next || wait < next.wait) next = { wait, a };
@@ -803,13 +889,14 @@ function openState(periods, utc, at = Date.now()) {
   const when = diff === 0 && next.wait < 1440 ? '' : diff === 1 ? '明天 ' : `星期${WEEK[day]} `;
   return { open: false, text: `休息中 · ${when}${dayTime(next.a)} 開門` };
 }
+const hourLines = g => (Array.isArray(g.hours) ? g.hours : []).filter(h => typeof h === 'string');
 function hoursHTML(g) {
   if (g.status === 'CLOSED_PERMANENTLY') return '<b class="shut">已永久停業</b>';
   if (g.status === 'CLOSED_TEMPORARILY') return '<b class="shut">暫停營業</b>';
-  const hours = Array.isArray(g.hours) ? g.hours : [];
+  const hours = hourLines(g);
   if (!hours.length) return '';
-  const st = openState(g.periods, g.utc);
-  const local = g.utc == null ? new Date().getDay() : new Date(Date.now() + g.utc * 60000).getUTCDay();
+  const st = openState(g.periods, utcOf(g));
+  const local = Math.floor(weekMinute(utcOf(g)) / 1440);
   const isToday = h => h.startsWith('星期' + WEEK[local]);
   const today = hours.find(isToday);
   return `${st ? `<b class="${st.open ? 'open' : 'shut'}">${esc(st.text)}</b>` : ''}
@@ -822,22 +909,55 @@ function hoursHTML(g) {
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];   // 星期一排最前面
 /* 某天的營業時間文字（Google 的「星期一: 11:00 – 20:00」去掉前綴） */
 function dayHoursText(g, d) {
-  const h = (Array.isArray(g.hours) ? g.hours : []).find(x => x.startsWith('星期' + WEEK[d]));
-  return h ? h.replace(/^星期.\s*[:：]\s*/, '') : '';
+  const re = new RegExp(`^(星期|週|周)${WEEK[d]}\\s*[:：]?\\s*`);
+  const h = hourLines(g).find(x => re.test(x));
+  return h ? h.replace(re, '').trim() : '';
 }
-/* 這個地點一週哪幾天有開；沒有營業時間資料就回傳 null（不確定） */
+/* 只有文字的營業時間 → 時段（從那天 00:00 起算的分鐘）；公休是空的，看不懂就回傳 null */
+function daySpansFromText(g, d) {
+  const t = dayHoursText(g, d);
+  if (!t) return null;
+  if (/^(休息|公休|closed)$/i.test(t)) return [];
+  if (/^(24\s*小時(營業)?|open 24 hours)$/i.test(t)) return [[0, 1440]];
+  const out = [];
+  for (const x of t.split(/[,，、;；]/)) {
+    const m = x.trim().match(/^(\d{1,2}):([0-5]\d)\s*[–—~～至-]\s*(\d{1,2}):([0-5]\d)$/);
+    if (!m) return null;
+    const a = m[1] * 60 + Number(m[2]), b = m[3] * 60 + Number(m[4]);
+    if (a >= 1440 || b > 1440 || a === b) return null;
+    out.push([a, b < a ? b + 1440 : b]);
+  }
+  return out;
+}
+/* 這個地點一週哪幾天有開：星期 → 2（那天有開門）或 1（只有前一晚開到凌晨的那一段）。
+ * 整週沒開或已停業是空的；沒有營業時間資料就回傳 null（不確定） */
+const DAWN = 360;   // 06:00 以前算前一晚的延續
 function openDaysOf(p) {
   const g = p.google;
   if (!g) return null;
-  if (g.status === 'CLOSED_PERMANENTLY' || g.status === 'CLOSED_TEMPORARILY') return new Set();
-  const periods = Array.isArray(g.periods) ? g.periods : [];
-  if (periods.length) {
-    if (periods.some(x => !x.c)) return new Set(DAY_ORDER);   // 24 小時營業
-    return new Set(periods.map(x => x.o && x.o[0]).filter(d => d >= 0 && d <= 6));
+  if (g.status === 'CLOSED_PERMANENTLY' || g.status === 'CLOSED_TEMPORARILY') return new Map();
+  const spans = weekSpans(g.periods), out = new Map();
+  if (spans === 'always') return new Map(DAY_ORDER.map(d => [d, 2]));
+  if (spans) {
+    for (const d of DAY_ORDER) {
+      const hit = spansIn(spans, d * 1440, (d + 1) * 1440);
+      if (hit.length) out.set(d, hit.every(([a, b]) => a < d * 1440 && b <= d * 1440 + DAWN) ? 1 : 2);
+    }
+    return out;
   }
   const days = DAY_ORDER.filter(d => dayHoursText(g, d));
   if (!days.length) return null;
-  return new Set(days.filter(d => !/休息|公休|closed/i.test(dayHoursText(g, d))));
+  for (const d of days) {
+    if (!/休息|公休|closed/i.test(dayHoursText(g, d))) out.set(d, 2);
+    else if (dawnEnd(g, d)) out.set(d, 1);
+  }
+  return out;
+}
+/* 前一晚開到這天凌晨幾點（從 00:00 起算的分鐘）；沒有就是 0 */
+function dawnEnd(g, d) {
+  const spans = weekSpans(g.periods);
+  if (Array.isArray(spans)) return Math.max(0, ...spansIn(spans, d * 1440, d * 1440 + 1).filter(([a]) => a < d * 1440).map(x => x[1] - d * 1440));
+  return Math.max(0, ...(daySpansFromText(g, (d + 6) % 7) || []).map(x => x[1] - 1440));
 }
 const dayName = d => '週' + WEEK[d];
 function dayFilterHTML() {
@@ -855,8 +975,10 @@ function hoursFrom(p) {
   const b = parentOf(p);
   return b && openDaysOf(b) ? b : p;
 }
-/* 選的星期裡有幾天有開；沒有營業時間資料回傳 null */
-function dayHits(p) { const od = openDaysOf(hoursFrom(p)); return od ? S.ui.openDays.filter(d => od.has(d)).length : null; }
+/* 營業時間是不是借用所在大地點的：場館有開，不代表這一攤一定有開 */
+const isBorrowed = p => hoursFrom(p) !== p;
+/* 選的星期有開幾天（排序用，只開到凌晨的只算一半）；沒有營業時間資料回傳 null */
+function dayHits(p) { const od = openDaysOf(hoursFrom(p)); return od ? S.ui.openDays.reduce((n, d) => n + (od.get(d) || 0) / 2, 0) : null; }
 /* 依「哪天有開」分成有開的、沒有營業時間資料的；沒選星期時全部算有開 */
 function splitByDays(ps) {
   if (!S.ui.openDays.length) return { hits: ps, unknown: [] };
@@ -874,16 +996,20 @@ function daySubHTML(p) {
   if (!days.length) return '';
   const h = hoursFrom(p), od = openDaysOf(h);
   if (!od) return '';
+  const dawn = d => `凌晨到 ${dayTime(dawnEnd(h.google, d))}`;
   return (days.length === 1
-    ? `<span class="od on">${dayName(days[0])} ${esc(dayHoursText(h.google, days[0]) || '有營業')}</span>`
-    : days.map(d => `<span class="od ${od.has(d) ? 'on' : 'off'}">${WEEK[d]}${od.has(d) ? '' : ' 休'}</span>`).join(''))
-    + (h !== p ? `<span class="muted small">依${esc(h.name)}</span>` : '');
+    ? `<span class="od on">${dayName(days[0])} ${od.get(days[0]) === 1 ? `只有${dawn(days[0])}` : esc(dayHoursText(h.google, days[0]) || '有營業')}</span>`
+    : days.map(d => `<span class="od ${od.has(d) ? 'on' : 'off'}">${WEEK[d]}${od.get(d) === 1 ? ` ${dawn(d)}` : od.has(d) ? '' : ' 休'}</span>`).join(''))
+    + (h !== p ? `<span class="muted small">依${esc(h.name)}推估</span>` : '');
 }
 /* 篩選中的說明列；withCards：這頁有地點卡片（會標「休」） */
-const dayCountHTML = (n, withCards) => `<p class="result-count">${dayLabel()}有開：共 ${n} 個地點${withCards && S.ui.openDays.length > 1 ? '（標「休」的是那天公休）' : ''}</p>`;
-/* 篩選中：沒有營業時間資料的地點（收合） */
-function noHoursHTML(list) {
-  return `${list.length ? `<details class="no-hours"><summary>沒有營業時間資料的地點<span class="count">${list.length}</span></summary>
+function dayCountHTML(ps, withCards) {
+  const est = ps.filter(isBorrowed).length;
+  return `<p class="result-count">${dayLabel()}有開：共 ${ps.length} 個地點${est ? `，其中 ${est} 個是依所在場館推估` : ''}${withCards && S.ui.openDays.length > 1 ? '（標「休」的是那天公休）' : ''}</p>`;
+}
+/* 篩選中：沒有營業時間資料的地點（收合；只剩這些時直接打開） */
+function noHoursHTML(list, open) {
+  return `${list.length ? `<details class="no-hours"${open ? ' open' : ''}><summary>沒有營業時間資料的地點<span class="count">${list.length}</span></summary>
       <p class="no-hours-tip">營業時間來自 Google。打開地點按「從 Google 帶入資料」或「更新 Google 資料」就能補上。</p>
       <div class="card list">${list.map(p => placeCard(p)).join('')}</div></details>` : ''}
     <p class="no-hours-tip">依 Google 上的一般營業時間，國定假日可能不同。</p>`;
@@ -2308,19 +2434,21 @@ const ACT = {
   /* 關鍵字欄位：點建議＝加進輸入框，再點一次拿掉 */
   tagPick(el) {
     const input = el.closest('.tag-field').querySelector('input'), v = el.dataset.v, ts = parseTags(input.value);
-    input.value = (ts.includes(v) ? ts.filter(t => t !== v) : [...ts, v]).join('、');
+    const same = t => plain(t) === plain(v);
+    input.value = (ts.some(same) ? ts.filter(t => !same(t)) : [...ts, v]).join('、');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   },
-  /* 城市頁：點用過的關鍵字來篩選，再點一次取消 */
+  /* 城市頁：點用過的關鍵字來篩選（整個字一樣才算），再點一次取消 */
   cityTag(el) {
-    const v = plain(el.dataset.v), ws = searchWords(S.ui.cf.q);
-    S.ui.cf.q = (ws.includes(v) ? ws.filter(w => w !== v) : [...ws.filter(w => !v.includes(w)), v]).join('、');   // 打到一半的「宵」換成「宵夜」
+    const f = S.ui.cf, k = plain(el.dataset.v);
+    if (f.tags.includes(k)) f.tags = f.tags.filter(t => t !== k);
+    else { f.tags = [...f.tags, k]; f.q = searchWords(f.q).filter(w => !k.includes(w)).join('、'); }   // 打到一半的「宵」換成點選的「宵夜」
     rerender();
   },
-  clearCityQ() { S.ui.cf.q = ''; rerender(); },
+  clearCity() { S.ui.cf = newCF(); S.ui.openDays = []; S.ui.dayBar = false; rerender(); },
   setFilter: el => { setPath(S.ui, el.dataset.k, el.dataset.v); rerender(); },
   toggleInfo: el => { const o = S.ui.infoOpen, id = el.dataset.id; o[id] = !o[id]; rerender(); },
-  toggleSubs: el => { S.ui.subOpen[el.dataset.k] = !el.dataset.open; rerender(); },
+  toggleSubs: el => { (el.dataset.q ? S.ui.subQ.open : S.ui.subOpen)[el.dataset.k] = !el.dataset.open; rerender(); },
   togglePfRec: () => { S.ui.pf.rec = !S.ui.pf.rec; rerender(); },
   toggleOpenDay: el => {
     const d = Number(el.dataset.d), a = S.ui.openDays;
@@ -2850,11 +2978,11 @@ function liveResults(sel, html) {
   clearTimeout(liveTimer);
   liveTimer = setTimeout(() => { const r = $(sel); if (r) { r.innerHTML = html(); hydratePhotos(r); } }, 120);
 }
+const SEARCH_LIVE = new Set(['countries', 'city', 'places', 'drinkShops', 'drinks']);   // 邊打邊篩的搜尋框
 const ZHUYIN = /[\u3100-\u312F\u31A0-\u31BF\u02C7\u02CA\u02CB\u02D9]/;
 const LIVE = {
   countries(el) { S.ui.countryQ = el.value; liveResults('#countryResults', countryResultsHTML); },
   city(el) {
-    if (ZHUYIN.test(el.value)) return;   // 注音還在組字，等選完字再篩
     S.ui.cf.q = el.value;
     liveResults('#cityResults', () => {
       const { parts: [, c, r] } = parseRoute();
@@ -2863,8 +2991,8 @@ const LIVE = {
     });
   },
   tags(el) {
-    const ts = parseTags(el.value);
-    el.closest('.tag-field').querySelectorAll('.chip').forEach(b => { const on = ts.includes(b.dataset.v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    const ts = parseTags(el.value).map(plain);
+    el.closest('.tag-field').querySelectorAll('.chip').forEach(b => { const on = ts.includes(plain(b.dataset.v)); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   },
   places(el) { S.ui.pf.q = el.value; liveResults('#placeResults', placeResultsHTML); },
   countryInput(el) {
@@ -2953,6 +3081,8 @@ const CHG = {
     ]);
     if (!mode) return;
     const incoming = normalizeData(d);
+    const fixed = splitDupIds(incoming);
+    const odd = incoming.places.filter(p => p.google && Array.isArray(p.google.periods) && p.google.periods.length && !weekSpans(p.google.periods)).length;
     const photos = payload.photos && typeof payload.photos === 'object' ? payload.photos : {};
     if (mode === 'replace') {
       if (!hasDrinks) incoming.drinks = S.data.drinks;
@@ -2982,7 +3112,8 @@ const CHG = {
       try { await DB.putPhoto(id, await dataURLToBlob(u)); forgetPhoto(id); } catch (e) { console.error(e); }
     }
     await flush();
-    toast('匯入完成 ✓');
+    const notes = [fixed.same && `${fixed.same} 個重複的地點只留比較新的`, fixed.split && `${fixed.split} 個地點和別的地點編號一樣，已分開`, odd && `${odd} 個地點的營業時間不完整，先當作待確認`].filter(Boolean);
+    toast(`匯入完成 ✓${notes.length ? `　${notes.join('；')}` : ''}`, notes.length ? 7000 : undefined);
     go('#/countries');
   },
 };
@@ -3126,7 +3257,12 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset.bind && S.form) setPath(S.form, el.dataset.bind, readVal(el));
+  if (e.isComposing && SEARCH_LIVE.has(el.dataset.live) && ZHUYIN.test(el.value)) return;   // 注音還在組字，選完字（compositionend）再篩
   if (el.dataset.live && LIVE[el.dataset.live]) LIVE[el.dataset.live](el);
+});
+document.addEventListener('compositionend', e => {
+  const k = e.target.dataset && e.target.dataset.live;
+  if (SEARCH_LIVE.has(k)) LIVE[k](e.target);
 });
 document.addEventListener('change', e => {
   const el = e.target;
